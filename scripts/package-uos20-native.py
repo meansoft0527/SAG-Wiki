@@ -75,6 +75,11 @@ def stage_runtime(runtime, app, stage):
                 shutil.copy2(target, link)
     loader = private / 'usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2'
     assert loader.is_file()
+    return relocate_elfs(app, stage)
+
+
+def relocate_elfs(app, stage):
+    """Relocate new ELF inputs without rewriting an existing WebKit payload."""
     loader_path = PREFIX + '/runtime/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2'
     library_path = ':'.join(PREFIX + '/runtime/' + p for p in (
         'usr/lib/x86_64-linux-gnu', 'usr/lib/x86_64-linux-gnu/pulseaudio',
@@ -222,7 +227,8 @@ Description: SAG Wiki desktop with private compatibility runtime for UOS 20
 ''')
     suffix = '-Offline' if offline is not None else ''
     artifact = output / f'SAG-Wiki-{version}-UOS20-amd64{suffix}.deb'
-    subprocess.run(['dpkg-deb', '--root-owner-group', '-Zxz', '-z6', '--uniform-compression', '--build', str(stage), str(artifact)], check=True)
+    compression = '-z1' if offline is not None else '-z6'
+    subprocess.run(['dpkg-deb', '--root-owner-group', '-Zxz', compression, '--uniform-compression', '--build', str(stage), str(artifact)], check=True)
     members = subprocess.check_output(['ar', 't', str(artifact)], text=True).splitlines()
     if members != ['debian-binary', 'control.tar.xz', 'data.tar.xz']:
         raise ValueError(f'Unexpected DEB compression: {members}')
