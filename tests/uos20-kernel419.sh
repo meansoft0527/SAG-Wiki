@@ -57,6 +57,7 @@ mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev
 modprobe virtio_pci
 modprobe virtio_blk
+modprobe virtio_rng
 modprobe ext4
 for attempt in 1 2 3 4 5 6 7 8 9 10; do
   mount -t ext4 /dev/vda /newroot && break
@@ -77,6 +78,7 @@ set +e
 timeout 360s qemu-system-x86_64 -accel "$accelerator" -cpu qemu64 -m 3072 -smp 2 \
   -kernel "$workspace/kernel/extracted/boot/vmlinuz-$kernel_version" -initrd "$workspace/initramfs.gz" \
   -drive "file=$workspace/root.img,format=raw,if=virtio" \
+  -object rng-random,id=rng0,filename=/dev/urandom -device virtio-rng-pci,rng=rng0 \
   -append 'root=/dev/vda rw console=ttyS0 quiet panic=-1' -nographic -no-reboot -nic none \
   > "$artifacts/kernel419-serial.log" 2>&1
 vm_status=$?
