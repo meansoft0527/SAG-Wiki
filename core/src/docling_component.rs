@@ -209,7 +209,16 @@ pub fn stage(
     cancel: &dyn Fn() -> bool,
     probe: impl FnOnce(&Runtime) -> Result<()>,
 ) -> Result<()> {
-    verify(source, cancel)?;
+    stage_for(home, source, cancel, probe, DoclingProfile::Documents)
+}
+pub fn stage_for(
+    home: &Path,
+    source: &Path,
+    cancel: &dyn Fn() -> bool,
+    probe: impl FnOnce(&Runtime) -> Result<()>,
+    profile: DoclingProfile,
+) -> Result<()> {
+    verify_for(source, cancel, profile)?;
     let components = home.join("components");
     fs::create_dir_all(&components)?;
     if components
@@ -219,7 +228,7 @@ pub fn stage(
         bail!("组件来源不能包含安装目标目录")
     }
     let staging = tempfile::Builder::new()
-        .prefix("documents-")
+        .prefix(if profile == DoclingProfile::Documents { "documents-" } else { "media-" })
         .tempdir_in(&components)?;
     for entry in walkdir::WalkDir::new(source).follow_links(false) {
         let entry = entry?;
@@ -265,7 +274,7 @@ pub fn stage(
             bail!("组件包含不支持的特殊文件")
         }
     }
-    activate(home, staging, cancel, probe)
+    activate_for(home, staging, cancel, probe, profile)
 }
 
 /// Hash a freshly downloaded runtime in place. The candidate never moves, so
@@ -556,6 +565,20 @@ mod tests {
         )
         .unwrap();
         candidate
+    }
+    #[test]
+    fn offline_media_copy_preserves_profile_and_rejects_document_activation() {
+        let root = tempfile::tempdir().unwrap();
+        let source = media_candidate(&root.path().join("source-home"));
+        let home = root.path().join("target-media");
+        assert!(stage(&home, source.path(), &|| false, |_| Ok(())).is_err());
+        stage_for(&home, source.path(), &|| false, |runtime| {
+            assert!(runtime.python.is_file());
+            Ok(())
+        }, DoclingProfile::Media).unwrap();
+        let runtime = active_for(&home, DoclingProfile::Media).unwrap();
+        assert!(runtime.root.starts_with(&home));
+        assert!(active(&home).is_err());
     }
     #[test]
     fn media_activation_and_failures_are_isolated_from_document_runtime() {

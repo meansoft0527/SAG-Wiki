@@ -52,6 +52,11 @@ python3 scripts/verify-uos20-private-runtime.py /path/to/extracted-package
 
 离线文档组件打包器 `scripts/package-docling-component.py` 已支持 `--platform linux-x86_64`，使用独立 Python 3.12 目录，并校验全部负载的大小和 SHA-256。平台清单与重定位、篡改检测测试通过只证明打包格式可用，不证明 Python 原生依赖在 UOS 20 上兼容，也不代表模型推理验收通过。
 
+
+目标硬件进一步确认为 **AMD Phenom 9550 四核、16 GB 内存、至少 500 GB 可用磁盘**，可访问内网 OpenAI Chat Completions 兼容的 DeepSeek，模型名为 `deepseek`，需要在目标机填写 API Key。交付采用离线安装与本地解析、内网模型问答的方式。原生 DEB 已通过 [Phenom CPU 模拟验收](https://github.com/meansoft0527/SAG-Wiki/actions/runs/46644904847)，但 Python 解析与重排依赖仍需单独通过该 CPU 基线的真实数值计算和模型推理验收。
+
+组件打包器新增 `--profile media --media-bin DIR`，将独立 FFmpeg 纳入媒体组件清单；`--autoinstall` 标记也纳入文件摘要。Linux 客户端正在接入随包文档/媒体组件的自动校验准备和本地决策服务启动。以上尚未形成已发布的完整离线套装。
+
 ## Linux ARM64 桌面包与发布
 
 在原生 ARM64 的 Debian 12 环境中安装 Rust、Node.js、`libwebkit2gtk-4.1-dev`、`libayatana-appindicator3-dev`、`libxdo-dev`、`libssl-dev`、`librsvg2-dev`、`build-essential`、`pkg-config`、`patchelf`、`unzip`、`python3` 和 `xdg-utils`，然后运行：

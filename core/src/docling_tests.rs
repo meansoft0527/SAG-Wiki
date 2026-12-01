@@ -32,6 +32,20 @@ fn bundled_offline_component_is_found_for_service_and_desktop_locations() {
 }
 
 #[test]
+fn private_linux_layout_keeps_document_and_media_components_separate() {
+    let root = tempfile::tempdir().unwrap();
+    let documents = root.path().join("usr/lib/SAG Wiki/components/docling-documents");
+    let media = root.path().join("usr/lib/SAG Wiki/components/docling-media");
+    for directory in [&documents, &media] {
+        fs::create_dir_all(directory).unwrap();
+        fs::write(directory.join("manifest.json"), b"{}").unwrap();
+    }
+    let executable = root.path().join("usr/bin/sag-desktop");
+    assert_eq!(bundled_component(&executable, DoclingProfile::Documents), Some(documents));
+    assert_eq!(bundled_component(&executable, DoclingProfile::Media), Some(media));
+}
+
+#[test]
 fn resource_install_checks_explicit_offline_component_before_network() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("offline");

@@ -47,6 +47,25 @@ class ComponentPackagingTests(unittest.TestCase):
         (moved / "models/layout/model.bin").write_bytes(b"corrupt model")
         self.assertNotEqual(subprocess.run(verify, capture_output=True).returncode, 0)
 
+    def test_linux_media_package_requires_and_covers_private_ffmpeg(self):
+        result = self.package("missing", "--profile", "media", platform="linux-x86_64")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.root / "missing").exists())
+        binaries = self.root / "media-bin"
+        binaries.mkdir()
+        (binaries / "ffmpeg").write_bytes(b"fixture FFmpeg")
+        result = self.package("media", "--profile", "media", "--media-bin", str(binaries),
+                              "--autoinstall", platform="linux-x86_64")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = self.root / "media"
+        manifest = json.loads((output / "manifest.json").read_text())
+        self.assertEqual(manifest["component_version"], "2.140.0-media.1")
+        names = {entry["path"] for entry in manifest["files"]}
+        self.assertTrue({"bin/ffmpeg", "offline-autoinstall"} <= names)
+        (output / "bin/ffmpeg").write_bytes(b"tampered")
+        result = subprocess.run([sys.executable, str(SCRIPT), "--verify", str(output)], capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+
     def test_component_is_relocatable_and_every_payload_file_has_a_digest(self):
         result = self.package()
         self.assertEqual(result.returncode, 0, result.stderr)

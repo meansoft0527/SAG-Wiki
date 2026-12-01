@@ -17,6 +17,7 @@ import tempfile
 
 
 COMPONENT_VERSION = "2.140.0-documents.1"
+VERSIONS = {"documents": COMPONENT_VERSION, "media": "2.140.0-media.1"}
 PLATFORMS = {
     "macos-aarch64": "python/bin/python3.12",
     "windows-x86_64": "python/python.exe",
@@ -72,9 +73,9 @@ def payload_files(root):
 def verify(root):
     root = root.resolve(strict=True)
     manifest = json.loads((root / "manifest.json").read_text())
-    if manifest.get("schema") != 1 or manifest.get("profile") != "documents":
+    if manifest.get("schema") != 1 or manifest.get("profile") not in VERSIONS:
         raise ValueError("Unsupported document component schema/profile")
-    if manifest.get("component_version") != COMPONENT_VERSION or manifest.get("platform") not in PLATFORMS:
+    if manifest.get("component_version") != VERSIONS[manifest["profile"]] or manifest.get("platform") not in PLATFORMS:
         raise ValueError("Unsupported document component version/platform")
     if manifest.get("python") != PLATFORMS[manifest["platform"]]:
         raise ValueError("Unexpected component interpreter")
@@ -113,6 +114,16 @@ def assemble(args):
         root.mkdir()
         for source, name in sources:
             shutil.copytree(source, root / name, symlinks=False, ignore=ignored)
+        if args.profile == "media":
+            if not args.media_bin:
+                raise ValueError("Media components require a private FFmpeg directory")
+            binaries = validate_source(args.media_bin)
+            ffmpeg = "ffmpeg.exe" if args.platform == "windows-x86_64" else "ffmpeg"
+            if not (binaries / ffmpeg).is_file():
+                raise ValueError("Media component is missing private FFmpeg")
+            shutil.copytree(binaries, root / "bin", symlinks=False, ignore=ignored)
+        if args.autoinstall:
+            (root / "offline-autoinstall").write_text("1\n")
         shutil.rmtree(root / "site-packages/bin", ignore_errors=True)
         shutil.copyfile(args.requirements_lock, root / "requirements.txt")
         interpreter = root / PLATFORMS[args.platform]
@@ -132,8 +143,8 @@ def assemble(args):
             if compiled.returncode:
                 raise ValueError(f"Component bytecode compilation failed: {compiled.stdout}\n{compiled.stderr}")
         manifest = {
-            "schema": 1, "component_version": COMPONENT_VERSION,
-            "profile": "documents", "platform": args.platform,
+            "schema": 1, "component_version": VERSIONS[args.profile],
+            "profile": args.profile, "platform": args.platform,
             "python": PLATFORMS[args.platform], "site_packages": "site-packages", "models": "models",
             "requirements_sha256": digest(root / "requirements.txt"),
             "files": [{"path": path.relative_to(root).as_posix(), "size": path.stat().st_size,
@@ -153,6 +164,9 @@ def main():
     parser.add_argument("--models", type=Path)
     parser.add_argument("--requirements-lock", type=Path)
     parser.add_argument("--platform", choices=PLATFORMS)
+    parser.add_argument("--profile", choices=VERSIONS, default="documents")
+    parser.add_argument("--media-bin", type=Path, help="Private FFmpeg directory for media components")
+    parser.add_argument("--autoinstall", action="store_true", help="Request automatic verified preparation by offline clients")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--compile-bytecode", action="store_true", help="Precompile hash-checked bytecode with the shipped target interpreter")
     args = parser.parse_args()

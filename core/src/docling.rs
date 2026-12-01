@@ -35,8 +35,12 @@ const INSTALL_MEMORY_FLOOR: u64 = 4 * 1024 * 1024 * 1024;
 const INSTALL_MEMORY_CEILING: u64 = 8 * 1024 * 1024 * 1024;
 
 fn bundled_document_component(exe: &Path) -> Option<PathBuf> {
+    bundled_component(exe, DoclingProfile::Documents)
+}
+fn bundled_component(exe: &Path, profile: DoclingProfile) -> Option<PathBuf> {
+    let name = if profile == DoclingProfile::Documents { "docling-documents" } else { "docling-media" };
     exe.parent()?.ancestors().take(2)
-        .map(|root| root.join("components/docling-documents"))
+        .flat_map(|root| [root.join("components").join(name), root.join("lib/SAG Wiki/components").join(name)])
         .find(|dir| dir.join("manifest.json").is_file())
 }
 
@@ -249,6 +253,18 @@ fn byte_scale(unit: &str) -> f64 {
 }
 
 impl Docling {
+    /// Only package-supplied components are eligible; this never bootstraps uv
+    /// or downloads anything. The marker is supplied by the offline packager.
+    pub fn prepare_bundled_offline(self: &Arc<Self>) -> Result<()> {
+        if !cfg!(target_os = "linux") { return Ok(()); }
+        let exe = std::env::current_exe()?;
+        let profiles: Vec<_> = [DoclingProfile::Documents, DoclingProfile::Media].into_iter()
+            .filter(|profile| bundled_component(&exe, *profile)
+                .is_some_and(|source| source.join("offline-autoinstall").is_file()))
+            .collect();
+        if profiles.is_empty() { return Ok(()); }
+        self.start_profiles(profiles)
+    }
     pub fn new(data: &Path) -> Self {
         let worker_capacity = std::thread::available_parallelism()
             .map(|value| value.get() / 2)
@@ -533,21 +549,23 @@ impl Docling {
         fs::write(self.home.join("install-diagnostics.log"), [])?;
         let source = self.document_component_source();
         let cancel = || self.cancel.load(Ordering::Relaxed);
-        if let Some(source) = source.filter(|_| self.profile == DoclingProfile::Documents) {
+        if let Some(source) = source {
             self.progress("dependencies", "正在校验并准备预构建文档组件…");
-            return crate::docling_component::stage(&self.home, &source, &cancel, |runtime| {
+            return crate::docling_component::stage_for(&self.home, &source, &cancel, |runtime| {
                 self.probe_component(runtime, &cancel)
-            });
+            }, self.profile);
         }
         let uv = self.bootstrap_uv()?;
         self.install_online(&uv)
     }
     fn document_component_source(&self) -> Option<PathBuf> {
         self.source.lock().unwrap().clone()
-            .or_else(|| std::env::var_os("SAG_DOCLING_COMPONENT_DIR").map(PathBuf::from))
+            .or_else(|| std::env::var_os(if self.profile == DoclingProfile::Documents {
+                "SAG_DOCLING_COMPONENT_DIR"
+            } else { "SAG_DOCLING_MEDIA_COMPONENT_DIR" }).map(PathBuf::from))
             .or_else(|| {
                 let exe = std::env::current_exe().ok()?;
-                bundled_document_component(&exe)
+                bundled_component(&exe, self.profile)
             })
     }
     fn install_online(&self, uv: &Path) -> Result<()> {

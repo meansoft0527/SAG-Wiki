@@ -52,6 +52,11 @@ The published UOS compatibility test release contains the app and desktop runtim
 
 `scripts/package-docling-component.py` now accepts `--platform linux-x86_64`, using an independent Python 3.12 directory and checking every payload file’s size and SHA-256. Passing platform-manifest, relocation and tampering tests establishes the packaging format only; it does not establish native Python dependency compatibility on UOS 20 or successful model inference.
 
+
+The target hardware is now confirmed as **AMD Phenom 9550 quad-core, 16 GB RAM and at least 500 GB free disk**, with access to an intranet OpenAI Chat Completions-compatible DeepSeek model named `deepseek`. Its API key must be entered on the target device. Delivery uses offline installation and local parsing with intranet answer generation. The native DEB passed [emulated Phenom CPU acceptance](https://github.com/meansoft0527/SAG-Wiki/actions/runs/46644904847); Python parsing and reranking still need independent numerical-kernel and real-model acceptance on this CPU baseline.
+
+The component packager now accepts `--profile media --media-bin DIR`, covering private FFmpeg in the media manifest. The `--autoinstall` marker is also hash-covered. Linux integration for automatic verified preparation of bundled document/media components and local decision service startup is in progress. These changes do not constitute a published complete offline suite.
+
 ## Linux ARM64 desktop packaging and publishing
 
 On native ARM64 Debian 12, install Rust, Node.js, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `libxdo-dev`, `libssl-dev`, `librsvg2-dev`, `build-essential`, `pkg-config`, `patchelf`, `unzip`, `python3` and `xdg-utils`, then run:

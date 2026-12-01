@@ -1,7 +1,7 @@
 use crate::types::{ModelAuthMode, ModelConfig, Settings};
 use anyhow::{Context, Result};
 use std::path::Path;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 use std::path::PathBuf;
 use tokio_util::sync::CancellationToken;
 
@@ -30,16 +30,37 @@ pub(crate) fn apply_defaults(settings: &mut Settings, answer_missing: bool, jev_
         settings.runtime.jev_concurrency = 1;
     }
     if answer_missing {
-        settings.answer.url = "https://api.deepseek.com".into();
-        settings.answer.model = "deepseek-flash".into();
+        #[cfg(target_os = "linux")]
+        let defaults = runtime_dir().and_then(|dir| read_intranet_defaults(&dir).ok());
+        #[cfg(not(target_os = "linux"))]
+        let defaults: Option<(String, String)> = None;
+        let (url, model) = defaults.unwrap_or_else(|| (settings.answer.url.clone(), settings.answer.model.clone()));
+        #[cfg(windows)]
+        let (url, model) = ("https://api.deepseek.com".into(), "deepseek-flash".into());
+        settings.answer.url = url;
+        settings.answer.model = model;
         settings.answer.models = vec![settings.answer.model.clone()];
     }
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn read_intranet_defaults(dir: &Path) -> Result<(String, String)> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Defaults { schema: u32, answer_url: String, answer_model: String }
+    let defaults: Defaults = serde_json::from_slice(&std::fs::read(dir.join("intranet-defaults.json"))?)?;
+    let url = reqwest::Url::parse(&defaults.answer_url)?;
+    anyhow::ensure!(defaults.schema == 1 && matches!(url.scheme(), "http" | "https")
+        && url.host_str().is_some() && url.username().is_empty() && url.password().is_none()
+        && url.query().is_none() && url.fragment().is_none()
+        && !defaults.answer_model.trim().is_empty(), "离线包的内网模型预设无效");
+    Ok((defaults.answer_url, defaults.answer_model))
+}
+
 pub(crate) fn available() -> bool {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     { runtime_dir().is_some() }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     { false }
 }
 
@@ -59,28 +80,33 @@ pub(crate) async fn resolve(data: &Path, settings: &Settings, cancel: &Cancellat
     Ok((ModelConfig { url, auth_mode: ModelAuthMode::Bearer, ..settings.jev.clone() }, token))
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn start(_: &Path, _: &ModelConfig, _: &str, _: &CancellationToken) -> Result<(String, String)> {
     anyhow::bail!("当前安装包没有内置 BGE 运行时")
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn runtime_dir() -> Option<std::path::PathBuf> {
     let exe = std::env::current_exe().ok()?;
     runtime_near(&exe)
 }
 
 // The CLI lives in bin/, while the desktop executable lives at the resource root.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 fn runtime_near(exe: &Path) -> Option<PathBuf> {
     exe.parent()?.ancestors().take(2)
-        .map(|root| root.join("local-model"))
-        .find(|dir| dir.join("python/python.exe").is_file())
+        .flat_map(|root| [root.join("local-model"), root.join("lib/SAG Wiki/local-model")])
+        .find(|dir| dir.join(python_relative()).is_file())
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
+fn python_relative() -> &'static str {
+    if cfg!(windows) { "python/python.exe" } else { "python/bin/python3.12" }
+}
+
+#[cfg(any(windows, target_os = "linux", test))]
 fn validate_runtime(dir: &Path) -> Result<()> {
-    for file in ["python/python.exe", "local_decision.py", "local_reranker.py",
+    for file in [python_relative(), "local_decision.py", "local_reranker.py",
                  "bge/config.json", "bge/tokenizer_config.json", "bge/tokenizer.json",
                  "bge/model.safetensors"] {
         if !dir.join(file).is_file() {
@@ -90,7 +116,7 @@ fn validate_runtime(dir: &Path) -> Result<()> {
     Ok(())
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 fn read_ready(output: impl std::io::Read) -> Option<u16> {
     use std::io::{BufRead, BufReader};
     // Dependency notices must not be mistaken for the readiness message.
@@ -104,7 +130,7 @@ fn read_ready(output: impl std::io::Read) -> Option<u16> {
     None
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 fn wait_ready(child: &mut std::process::Child, cancel: &CancellationToken,
               timeout: std::time::Duration) -> Result<u16> {
     use std::{sync::mpsc, time::{Duration, Instant}};
@@ -135,8 +161,9 @@ fn wait_ready(child: &mut std::process::Child, cancel: &CancellationToken,
     result
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn start(data: &Path, config: &ModelConfig, key: &str, cancel: &CancellationToken) -> Result<(String, String)> {
+    #[cfg(windows)]
     use std::os::windows::process::CommandExt;
     use std::process::{Child, Command, Stdio};
     use std::sync::{Mutex, TryLockError};
@@ -180,7 +207,8 @@ fn start(data: &Path, config: &ModelConfig, key: &str, cancel: &CancellationToke
     let log_path = logs.join("startup.log");
     let log = std::fs::File::create(&log_path).context("无法创建本地模型启动日志")?;
     let token = uuid::Uuid::new_v4().to_string();
-    let mut child = Command::new(dir.join("python/python.exe"))
+    let mut command = Command::new(dir.join(python_relative()));
+    command
         .args(["-I", "-u", "-X", "utf8"])
         .arg(dir.join("local_decision.py"))
         .args(["--port", "0", "--model", MODEL, "--reranker-dir"])
@@ -198,9 +226,12 @@ fn start(data: &Path, config: &ModelConfig, key: &str, cancel: &CancellationToke
         .env("HF_HOME", logs.join("cache"))
         .env("PYTHONIOENCODING", "utf-8")
         .current_dir(&dir)
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::from(log))
-        .creation_flags(0x08000000)
-        .spawn().context("无法启动内置 BGE")?;
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::from(log));
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
+    #[cfg(target_os = "linux")]
+    command.env("SAG_CPU_BASELINE", "1").env("OPENBLAS_NUM_THREADS", "1");
+    let mut child = command.spawn().context("无法启动内置 BGE")?;
     let port = wait_ready(&mut child, cancel, Duration::from_secs(300))
         .map_err(|error| anyhow::anyhow!("{error}。启动日志：{}", log_path.display()))?;
     *running = Some(Running { child, identity, port, token: token.clone() });
@@ -224,11 +255,41 @@ mod tests {
     fn finds_runtime_for_both_binary_locations_and_reports_missing_files() {
         let root = tempfile::tempdir().unwrap();
         let dir = root.path().join("local-model");
-        std::fs::create_dir_all(dir.join("python")).unwrap();
-        std::fs::write(dir.join("python/python.exe"), []).unwrap();
+        let interpreter = dir.join(python_relative());
+        std::fs::create_dir_all(interpreter.parent().unwrap()).unwrap();
+        std::fs::write(interpreter, []).unwrap();
         assert_eq!(runtime_near(&root.path().join("bin/sag.exe")), Some(dir.clone()));
         assert_eq!(runtime_near(&root.path().join("sag-desktop.exe")), Some(dir.clone()));
         assert!(validate_runtime(&dir).unwrap_err().to_string().contains("local_decision.py"));
+    }
+
+    #[test]
+    fn intranet_defaults_reject_secrets_and_invalid_endpoints() {
+        let root = tempfile::tempdir().unwrap();
+        let file = root.path().join("intranet-defaults.json");
+        for invalid in [
+            r#"{"schema":1,"answer_url":"http://user:secret@localhost/v1","answer_model":"deepseek"}"#,
+            r#"{"schema":1,"answer_url":"http://localhost/v1?key=secret","answer_model":"deepseek"}"#,
+            r#"{"schema":1,"answer_url":"file:///tmp/model","answer_model":"deepseek"}"#,
+            r#"{"schema":1,"answer_url":"http://localhost/v1","answer_model":"deepseek","key":"secret"}"#,
+            r#"{"schema":1,"answer_url":"http://localhost/v1","answer_model":" "}"#,
+        ] {
+            std::fs::write(&file, invalid).unwrap();
+            assert!(read_intranet_defaults(root.path()).is_err());
+        }
+        std::fs::write(&file, r#"{"schema":1,"answer_url":"http://127.0.0.1:7000/v1","answer_model":"deepseek"}"#).unwrap();
+        assert_eq!(read_intranet_defaults(root.path()).unwrap(),
+            ("http://127.0.0.1:7000/v1".into(), "deepseek".into()));
+    }
+
+    #[test]
+    fn finds_private_linux_desktop_resource_layout() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("usr/lib/SAG Wiki/local-model");
+        let python = dir.join(python_relative());
+        std::fs::create_dir_all(python.parent().unwrap()).unwrap();
+        std::fs::write(python, []).unwrap();
+        assert_eq!(runtime_near(&root.path().join("usr/bin/sag-desktop")), Some(dir));
     }
 
     #[cfg(unix)]

@@ -542,6 +542,7 @@ impl Store {
             store.save_settings(&updated)?;
         }
         *store.runtime.write().expect("runtime settings poisoned") = store.settings()?.runtime;
+        store.docling.prepare_bundled_offline()?;
         Ok(store)
     }
     /// A separate progress lane over the same database, parser pool and budgets.

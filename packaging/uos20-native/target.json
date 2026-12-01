@@ -17,5 +17,15 @@
   "acceptance_kernel": "4.19.0-27-amd64 (4.19.316)",
   "acceptance_host_glibc": "2.28",
   "acceptance_user_namespaces": "disabled",
-  "acceptance_run": "https://github.com/meansoft0527/SAG-Wiki/actions/runs/46634040589"
+  "acceptance_run": "https://github.com/meansoft0527/SAG-Wiki/actions/runs/46634040589",
+  "cpu_observed": "AMD Phenom 9550 Quad-Core Processor @ 2GHz",
+  "memory_gib_observed": 16,
+  "available_disk_gb_minimum_observed": 500,
+  "offline_delivery_in_progress": {
+    "mode": "offline installation with intranet OpenAI-compatible answer model",
+    "answer_model": "deepseek",
+    "credentials": "entered locally; never bundled",
+    "native_cpu_acceptance": "https://github.com/meansoft0527/SAG-Wiki/actions/runs/46644904847",
+    "full_delivery_released": false
+  }
 }

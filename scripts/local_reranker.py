@@ -1,5 +1,6 @@
 """Run a local Hugging Face sequence classifier for SystemOne candidate scoring."""
 import math
+import os
 import sys
 from collections import OrderedDict
 from pathlib import Path
@@ -10,8 +11,8 @@ import torch
 
 
 def configure_cpu_backend():
-    """Avoid Windows oneDNN/CPU fused kernels before constructing any model."""
-    if sys.platform != "win32":
+    """Avoid fused CPU kernels for explicitly selected compatibility runtimes."""
+    if sys.platform != "win32" and os.environ.get("SAG_CPU_BASELINE") != "1":
         return
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)

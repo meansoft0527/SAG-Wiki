@@ -136,6 +136,9 @@ pub async fn check_app_update(
     app: tauri::AppHandle,
     config: UpdateSettings,
 ) -> Result<UpdateInfo, String> {
+    if std::env::var("SAG_UOS_OFFLINE").as_deref() == Ok("1") {
+        return Err("离线交付版请使用新版离线安装包更新".into());
+    }
     if sag_protocol::desktop_runtime::is_flatpak() {
         return Err("Flatpak 版本请关闭应用后，使用新版 Flatpak 安装包更新".into());
     }
