@@ -13,15 +13,20 @@ os.environ["OMP_NUM_THREADS"] = "1"
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
 
+print("PROBE: importing NumPy", flush=True)
 import numpy as np
+print("PROBE: importing ONNX Runtime", flush=True)
 import onnxruntime as ort
+print("PROBE: importing PyTorch", flush=True)
 import torch
+print("PROBE: importing Transformers BERT", flush=True)
 from transformers import BertConfig, BertForSequenceClassification
 
 torch.set_num_threads(1)
 torch.set_num_interop_threads(1)
 torch.backends.mkldnn.enabled = False
 matrix = np.arange(64, dtype=np.float32).reshape(8, 8)
+print("PROBE: NumPy and Torch matrix operations", flush=True)
 assert np.isfinite(matrix @ matrix.T).all()
 x = torch.from_numpy(matrix.copy())
 assert torch.allclose(x @ x.T, torch.tensor(matrix @ matrix.T))
@@ -30,6 +35,7 @@ config = BertConfig(vocab_size=64, hidden_size=32, num_hidden_layers=1,
                     num_attention_heads=2, intermediate_size=64, num_labels=1,
                     attn_implementation="eager")
 model = BertForSequenceClassification(config).eval()
+print("PROBE: BERT attention and classifier inference", flush=True)
 with torch.inference_mode():
     score = model(input_ids=torch.tensor([[1, 2, 3, 0], [1, 4, 0, 0]]),
                   attention_mask=torch.tensor([[1, 1, 1, 0], [1, 1, 0, 0]])).logits
@@ -59,7 +65,11 @@ def tensor_info(name):
 node = field(1, "x") + field(1, "x") + field(2, "y") + field(4, "MatMul")
 graph = field(1, node) + field(2, "baseline") + field(11, tensor_info("x")) + field(12, tensor_info("y"))
 proto = field(1, 8) + field(7, graph) + field(8, field(2, 13))
-session = ort.InferenceSession(proto, providers=["CPUExecutionProvider"])
+print("PROBE: ONNX CPU graph session", flush=True)
+options = ort.SessionOptions()
+options.intra_op_num_threads = 1
+options.inter_op_num_threads = 1
+session = ort.InferenceSession(proto, sess_options=options, providers=["CPUExecutionProvider"])
 values = np.array([[1, 2], [3, 4]], dtype=np.float32)
 np.testing.assert_allclose(session.run(None, {"x": values})[0], values @ values)
 print(json.dumps({"python": sys.version, "numpy": np.__version__, "torch": torch.__version__,

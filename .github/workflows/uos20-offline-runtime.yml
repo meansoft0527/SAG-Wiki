@@ -41,13 +41,14 @@ jobs:
             --no-build --require-hashes --torch-backend cpu --requirements scripts/docling/requirements-documents-linux-x86_64.txt
           cp scripts/docling/requirements-documents-linux-x86_64.txt "$root/requirements.txt"
       - name: Execute numerical kernels with Phenom CPU and no network
+        timeout-minutes: 10
         run: |
           docker build -t sag-uos20-phenom-probe - <<'DOCKER'
           FROM debian:bookworm-slim
           RUN apt-get update && apt-get install -y --no-install-recommends qemu-user-static libgomp1 libstdc++6 libglib2.0-0 libgl1 && rm -rf /var/lib/apt/lists/*
           CMD ["/usr/bin/qemu-x86_64-static", "-cpu", "phenom", "/kit/python/bin/python3.12", "-u", "/probe.py"]
           DOCKER
-          docker run --rm --network none \
+          timeout 480s docker run --rm --network none \
             -v "$PWD/release-artifacts/uos20-offline-runtime:/kit:ro" \
             -v "$PWD/packaging/uos20-native/probe-offline-python.py:/probe.py:ro" \
             -e PYTHONPATH=/kit/site-packages \
