@@ -200,7 +200,10 @@ Description: SAG Wiki desktop with private compatibility runtime for UOS 20
  Does not replace host libraries. Physical UOS acceptance is pending.
 ''')
     artifact = output / f'SAG-Wiki-{version}-UOS20-amd64.deb'
-    subprocess.run(['dpkg-deb', '--root-owner-group', '--build', str(stage), str(artifact)], check=True)
+    subprocess.run(['dpkg-deb', '--root-owner-group', '-Zxz', '-z6', '--uniform-compression', '--build', str(stage), str(artifact)], check=True)
+    members = subprocess.check_output(['ar', 't', str(artifact)], text=True).splitlines()
+    if members != ['debian-binary', 'control.tar.xz', 'data.tar.xz']:
+        raise ValueError(f'Unexpected DEB compression: {members}')
     (output / (artifact.name + '.sha256')).write_text(hashlib.sha256(artifact.read_bytes()).hexdigest() + '  ' + artifact.name + '\n')
     print(artifact)
 

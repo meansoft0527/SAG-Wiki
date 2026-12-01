@@ -53,8 +53,11 @@ def finalize(source, output):
         raise ValueError('Native executable bytes changed during finalization')
     subprocess.run(['python3', str(ROOT / 'scripts/verify-uos20-private-runtime.py'), str(stage)], check=True)
     artifact = output / source.name
-    subprocess.run(['dpkg-deb', '--root-owner-group', '--build', str(stage), str(artifact)],
+    subprocess.run(['dpkg-deb', '--root-owner-group', '-Zxz', '-z6', '--uniform-compression', '--build', str(stage), str(artifact)],
                    check=True, env={**os.environ, 'DPKG_DEB_THREADS_MAX': '2'})
+    members = subprocess.check_output(['ar', 't', str(artifact)], text=True).splitlines()
+    if members != ['debian-binary', 'control.tar.xz', 'data.tar.xz']:
+        raise ValueError(f'Unexpected DEB compression: {members}')
     artifact.with_name(artifact.name + '.sha256').write_text(digest(artifact) + '  ' + artifact.name + '\n')
     print(artifact)
 

@@ -23,7 +23,7 @@ kernel_version=$(basename "$workspace"/kernel/extracted/lib/modules/*)
 [[ "$kernel_version" == 4.19.* ]]
 sudo mkdir -p "$workspace/root/artifacts" "$workspace/root/usr/local/bin" "$workspace/root/sbin"
 sudo cp "$artifacts"/*.deb "$workspace/root/artifacts/"
-sudo chroot "$workspace/root" /bin/sh -c 'dpkg -i /artifacts/*.deb; getconf GNU_LIBC_VERSION'
+sudo chroot "$workspace/root" /bin/sh -c 'set -e; dpkg -i /artifacts/*.deb; getconf GNU_LIBC_VERSION'
 sudo cp /bin/busybox "$workspace/root/usr/local/bin/busybox"
 sudo cp packaging/uos20-native/smoke-uos20-native.py packaging/uos20-native/capture-x11.py "$workspace/root/usr/local/bin/"
 cat > "$workspace/vm-init" <<'INIT'
