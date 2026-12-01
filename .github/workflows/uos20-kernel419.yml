@@ -5,7 +5,11 @@ on:
       artifact_run:
         description: Native compatibility workflow run containing the DEB
         required: true
-        default: '46619949885'
+        default: '46630925852'
+      finalized:
+        description: Reuse an already finalized compatibility DEB
+        type: boolean
+        default: true
   push:
     branches: [codex/uos20-x64-private-runtime]
     paths:
@@ -24,7 +28,8 @@ jobs:
     timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
-      SOURCE_RUN: ${{ inputs.artifact_run || '46619949885' }}
+      SOURCE_RUN: ${{ inputs.artifact_run || '46623668539' }}
+      FINALIZED: ${{ inputs.finalized && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -36,10 +41,16 @@ jobs:
             if [ "$status" = completed ]; then break; fi
             sleep 30
           done
-          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name SAG-Wiki-UOS20-amd64-native --dir release-artifacts/uos20-kernel419
-          cd release-artifacts/uos20-kernel419
+          if [ "$FINALIZED" = true ]; then
+            gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name SAG-Wiki-UOS20-kernel419-acceptance --dir release-artifacts/uos20-final
+            cd release-artifacts/uos20-final
+          else
+            gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name SAG-Wiki-UOS20-amd64-native --dir release-artifacts/uos20-kernel419
+            cd release-artifacts/uos20-kernel419
+          fi
           sha256sum -c *.deb.sha256
       - name: Finalize the target runtime without user namespace requirements
+        if: env.FINALIZED != 'true'
         run: |
           python3 scripts/repackage-uos20-native.py release-artifacts/uos20-kernel419/SAG-Wiki-0.3.11-UOS20-amd64.deb --output release-artifacts/uos20-final
           cp release-artifacts/uos20-final/native-root/usr/lib/sag-wiki/build.json release-artifacts/uos20-final/

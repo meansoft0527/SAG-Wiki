@@ -34,6 +34,7 @@ def capture(path):
         info = image.contents
         assert info.bits_per_pixel == 32 and info.byte_order == 0, 'Expected little-endian Xvfb BGRX pixels'
         raw = c.string_at(info.data, info.bytes_per_line * height)
+        distinct_colors = len({raw[i:i + 3] for i in range(0, len(raw), 64)})
         rows = bytearray()
         for y in range(height):
             row = raw[y * info.bytes_per_line:y * info.bytes_per_line + width * 4]
@@ -43,6 +44,7 @@ def capture(path):
         def chunk(kind, data):
             return struct.pack('!I', len(data)) + kind + data + struct.pack('!I', zlib.crc32(kind + data) & 0xffffffff)
         Path(path).write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('!2I5B', width, height, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(rows)) + chunk(b'IEND', b''))
+        return {'distinct_sampled_colors': distinct_colors, 'width': width, 'height': height}
     finally:
         x.XDestroyImage(image)
         x.XCloseDisplay(display)
