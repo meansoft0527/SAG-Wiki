@@ -33,6 +33,13 @@ export LANG=C.UTF-8
 /usr/local/bin/busybox ip link set lo up
 printf 'Kernel acceptance: '; uname -r
 printf 'Userspace acceptance: '; getconf GNU_LIBC_VERSION
+# Configure the disposable VM to exercise kernel capability with the documented
+# sandbox prerequisite. This does not change any target UOS computer.
+if [ -w /proc/sys/kernel/unprivileged_userns_clone ]; then
+  printf 'VM initial unprivileged_userns_clone: '; cat /proc/sys/kernel/unprivileged_userns_clone
+  echo 1 > /proc/sys/kernel/unprivileged_userns_clone
+  printf 'VM test unprivileged_userns_clone: '; cat /proc/sys/kernel/unprivileged_userns_clone
+fi
 if runuser -u sagtest -- xvfb-run -a dbus-run-session -- python3 /usr/local/bin/smoke-uos20-native.py; then
   echo SAG_UOS_KERNEL419_ACCEPTANCE_PASS
 else
