@@ -19,6 +19,7 @@ def verify(root):
         elif candidate.is_symlink() and '.so' in candidate.name:
             raise ValueError(f'Broken or escaping library symlink: {candidate}')
     count = 0
+    errors = []
     for path in app.rglob('*'):
         if not path.is_file() or path.is_symlink():
             continue
@@ -41,11 +42,13 @@ def verify(root):
         dynamic = subprocess.check_output(['readelf', '-dW', str(path)], text=True)
         for needed in re.findall(r'\(NEEDED\).*?\[(.*?)\]', dynamic):
             if needed not in libraries:
-                raise ValueError(f'Missing dependency {needed} of {path}')
+                errors.append(f'Missing dependency {needed} of {path}')
         if '(NEEDED)' in dynamic and str(path) != str(root / LOADER.lstrip('/')):
             if PREFIX + '/runtime/usr/lib/x86_64-linux-gnu' not in dynamic:
-                raise ValueError(f'Missing private runtime search path: {path}')
+                errors.append(f'Missing private runtime search path: {path}')
         count += 1
+    if errors:
+        raise ValueError('\n'.join(errors))
     if count < 3:
         raise ValueError('Desktop, CLI and QPDF ELF payloads required')
     print(f'Private-runtime architecture/interpreter/dependency gate passed: {count} ELF files')
