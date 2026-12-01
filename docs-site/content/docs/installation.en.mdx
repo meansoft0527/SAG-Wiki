@@ -19,15 +19,23 @@ After launching the app, open **Settings → General** to select Simplified Chin
 
 ## UnionTech UOS 20 x64 desktop
 
-The confirmed target is **UOS Desktop 20 Pro, x86_64 / amd64, kernel 4.19, with glibc 2.28**. Flatpak is not installed and the currently configured package-source index provides no installation candidate. **There is currently no desktop installer built and physically accepted for this computer.**
+A [native compatibility test release (0.3.11) in the personal fork](https://github.com/meansoft0527/SAG-Wiki/releases/tag/uos20-v0.3.11-r1) is published for **UOS Desktop 20 Pro, amd64, kernel 4.19 and host glibc 2.28**. This DEB carries private GTK, WebKitGTK and glibc 2.36 libraries under `/usr/lib/sag-wiki`. It requires no Flatpak, system WebKitGTK 4.1 or user namespaces, and does not replace host glibc or change kernel settings.
 
-The previous Flatpak experiment is no longer the delivery route for this target; its automatic publication step has been removed. Further ARM64 checks or Flatpak installation attempts against the current sources are unnecessary. A missing installation candidate describes the configured sources or index, not every UOS repository.
+Download the [amd64 DEB](https://github.com/meansoft0527/SAG-Wiki/releases/download/uos20-v0.3.11-r1/SAG-Wiki-0.3.11-UOS20-amd64.deb), [SHA-256 file](https://github.com/meansoft0527/SAG-Wiki/releases/download/uos20-v0.3.11-r1/SAG-Wiki-0.3.11-UOS20-amd64.deb.sha256) and [native host check](https://github.com/meansoft0527/SAG-Wiki/releases/download/uos20-v0.3.11-r1/check-uos20-native.sh) into one directory, then run:
 
-A native DEB compatibility approach without Flatpak is being implemented. It retains Tauri 2 and isolates GTK, WebKitGTK and glibc 2.36 under `/usr/lib/sag-wiki`, with private interpreters and library search paths for the desktop, CLI, QPDF and child processes. It does not replace system glibc or add another distribution’s repositories. Actual builds and tests are still in progress; this is not yet a verified installation method. Kernel 4.19 and physical UOS desktop acceptance remain pending.
+```sh
+sha256sum -c SAG-Wiki-0.3.11-UOS20-amd64.deb.sha256
+sh check-uos20-native.sh
+sudo dpkg -i ./SAG-Wiki-0.3.11-UOS20-amd64.deb
+```
 
-The target also reports that `/proc/sys/kernel/unprivileged_userns_clone` and `/proc/sys/user/max_user_namespaces` are both absent. This approach uses the upstream Tauri/WebKitGTK 4.1 legacy API default runtime and does not require user namespaces. WebKit content processes have no namespace isolation; existing app CSP and IPC permissions remain unchanged.
+Launch **SAG Wiki** from the application menu or run `sag-desktop` in a normal user terminal. The host also needs `xdg-utils`. Install a newer DEB over the existing package for updates; Linux in-app updates are not provided.
 
-Do not replace system glibc, substitute WebKitGTK 4.0 for 4.1, or mix distribution repositories. Download links will refer only to actual published installers. The [project releases page](https://github.com/Zleap-AI/SAG-Wiki/releases) lists existing releases; Windows, macOS and Linux ARM64 installers are not compatible packages for this target.
+The target reports both user-namespace sysctl interfaces absent. This package uses the upstream Tauri/WebKitGTK 4.1 legacy API default runtime: WebKit content processes have no namespace isolation, while existing app CSP and IPC permissions remain unchanged. No setuid helpers are supplied.
+
+The same final DEB passed installation, CLI, QPDF, the fully rendered first-run interface and backend RPC tests in a separate **Linux 4.19.0-27-amd64 (4.19.316), glibc 2.28 VM with user namespaces disabled**. See the [acceptance run](https://github.com/meansoft0527/SAG-Wiki/actions/runs/46634040589), [actual screenshot](https://github.com/meansoft0527/SAG-Wiki/releases/download/uos20-v0.3.11-r1/uos20-kernel419-smoke.png) and [build metadata](https://github.com/meansoft0527/SAG-Wiki/releases/download/uos20-v0.3.11-r1/build.json). This does not establish physical UOS Desktop 20 Pro acceptance: input methods, tray behavior, file dialogs and business document workflows still need device testing. Live question answering with real model credentials was not tested.
+
+The earlier Flatpak source remains experimental and is not this target’s installation route. Packages for other architectures or platforms do not target this amd64 computer.
 
 ## Linux ARM64 desktop (other systems)
 

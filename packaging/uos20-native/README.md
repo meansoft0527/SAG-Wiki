@@ -3,7 +3,7 @@
 Target: UOS Desktop 20 Pro, amd64, kernel 4.19, host glibc 2.28.
 No Flatpak, host WebKitGTK 4.1 or replacement of host libc is required.
 
-This is a compatibility build in progress, not a physically accepted UOS release. The target reports that both user-namespace sysctl interfaces are absent.
+A compatibility test release is published and validated on Linux 4.19/glibc 2.28 with user namespaces disabled. Physical UOS acceptance remains pending. The target reports that both user-namespace sysctl interfaces are absent.
 The application keeps Tauri 2 and carries a private Debian 12 GTK/WebKitGTK/glibc
 runtime under `/usr/lib/sag-wiki/runtime`. All dynamic ELF executables have an absolute
 private interpreter and all dynamic libraries use a private RPATH. Host commands
@@ -36,3 +36,6 @@ user namespaces or privileged helpers. App CSP and IPC permissions are unchanged
 A Docker host kernel does not prove kernel 4.19 compatibility. The target
 UOS machine must still verify input methods, tray, file dialogs and real imports.
 Publish only tested artifacts with matching source provenance and accurate notes.
+
+Published compatibility release: https://github.com/meansoft0527/SAG-Wiki/releases/tag/uos20-v0.3.11-r1
+Final first-run UI acceptance: https://github.com/meansoft0527/SAG-Wiki/actions/runs/46634040589

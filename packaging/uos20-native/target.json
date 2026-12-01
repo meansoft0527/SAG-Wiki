@@ -8,9 +8,14 @@
   "flatpak_installed": false,
   "flatpak_candidate_in_configured_index": null,
   "system_webkitgtk_4_1_installed": false,
-  "delivery_status": "native-built-testing",
+  "delivery_status": "published-compatibility-test-release",
   "physical_acceptance": "not-performed",
   "user_namespace_interfaces_observed": "both absent on target",
   "user_namespaces_required": false,
-  "renderer_mode": "upstream Tauri WebKitGTK 4.1 default; no namespace sandbox"
+  "renderer_mode": "upstream Tauri WebKitGTK 4.1 default; no namespace sandbox",
+  "release_url": "https://github.com/meansoft0527/SAG-Wiki/releases/tag/uos20-v0.3.11-r1",
+  "acceptance_kernel": "4.19.0-27-amd64 (4.19.316)",
+  "acceptance_host_glibc": "2.28",
+  "acceptance_user_namespaces": "disabled",
+  "acceptance_run": "https://github.com/meansoft0527/SAG-Wiki/actions/runs/46634040589"
 }

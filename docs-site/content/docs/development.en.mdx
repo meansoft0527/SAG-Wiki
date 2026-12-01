@@ -30,21 +30,21 @@ npm run dev
 
 The frontend server does not provide Tauri's local file and retrieval interfaces. Use the Tauri development entry point to verify complete desktop workflows.
 
-## UOS 20 x64 compatibility build status
+## UOS 20 x64 compatibility build and publication
 
-The confirmed target is UOS Desktop 20 Pro, amd64, kernel 4.19 and glibc 2.28. Flatpak is absent and the configured source index has no candidate. The existing native Tauri 2 package's WebKitGTK 4.1 dependency is not satisfied; the Flatpak prototype is no longer this target's delivery route.
+The confirmed target is UOS Desktop 20 Pro, amd64, kernel 4.19 and host glibc 2.28, with no Flatpak and absent user-namespace sysctl interfaces. The deliverable is the [personal fork’s native 0.3.11 DEB test release](https://github.com/meansoft0527/SAG-Wiki/releases/tag/uos20-v0.3.11-r1).
 
-`packaging/uos20-native/target.json` records the target requirements. The new `packaging/uos20-native/Dockerfile`, `build.sh` and `scripts/package-uos20-native.py` build from an isolated amd64 Linux source copy, preserving the existing local CLI, QPDF and resources. The entry point is `npm run package:uos20:native`; see `packaging/uos20-native/README.md` in the repository for Docker instructions.
+`packaging/uos20-native/Dockerfile` and `build.sh` build the desktop, CLI and QPDF from an isolated Linux amd64 source copy. Libraries live under `/usr/lib/sag-wiki`; ELF interpreters and RPATH use private glibc/GTK/WebKitGTK, with relocated WebKit process, graphics and font paths. An `xdg-open` wrapper restores the host environment for system applications. The upstream Tauri/GTK 4.1 legacy default runtime requires no user namespaces and supplies no namespace sandbox or privileged helpers. Existing app CSP and IPC permissions are unchanged.
 
-The DEB uses a private runtime under `/usr/lib/sag-wiki` without replacing host glibc. ELF interpreters and RPATH point to private libraries. WebKit’s compiled child-process paths are relocated. The target reports absent user-namespace interfaces, so this package uses the upstream Tauri/WebKitGTK 4.1 legacy API default mode without namespace sandboxing or privileged helpers. Existing app CSP and IPC permissions remain unchanged. Actual builds and validation are in progress; this does not establish physical UOS compatibility.
+Use `npm run package:uos20:native`; Docker instructions are in the repository’s `packaging/uos20-native/README.md`. `scripts/repackage-uos20-native.py` finalizes an existing native build after checking its input DEB and preserving the desktop, CLI and QPDF executable hashes. Both DEB members use xz for older dpkg compatibility.
 
 ```sh
 python3 scripts/verify-uos20-private-runtime.py /path/to/extracted-package
 ```
 
-This gate checks x64 ELF files, private interpreters, RPATH and direct dependency presence. The original `verify-uos20-native-abi.py` remains for packages using host glibc 2.28 directly; it does not apply to this newer private-glibc format. Neither gate replaces actual installation, desktop and backend tests on a glibc 2.28 userspace or physical UOS acceptance on kernel 4.19.
+All 964 ELF files passed architecture, private interpreter, glibc requirements and dependency checks; 26 CLI installation regressions passed. The final DEB passed installation, PDF validation, the fully rendered first-run UI and backend RPC checks in a Linux 4.19/glibc 2.28 VM with user namespaces disabled, followed by visual screenshot review. Native compilation used `9046274`, final packaging `2db5d07`. See the release’s `build.json` and [final acceptance run](https://github.com/meansoft0527/SAG-Wiki/actions/runs/46634040589). Physical UOS acceptance remains pending.
 
-Flatpak source remains experimental under `npm run package:uos20:flatpak:experimental`. The **Experimental Flatpak x64 build** workflow produces only CI artifacts and no longer creates GitHub Releases. It still requires Flatpak in the build and runtime environment and is not an installation method for the confirmed UOS computer. See [Installation](/en/docs/installation#uniontech-uos-20-x64-desktop).
+The original `verify-uos20-native-abi.py` applies only to packages linked directly against host glibc 2.28, not this private-glibc 2.36 format. Flatpak source and `package:uos20:flatpak:experimental` remain experimental references. See [Installation](/en/docs/installation#uniontech-uos-20-x64-desktop) for usage and limitations.
 
 ## Linux ARM64 desktop packaging and publishing
 

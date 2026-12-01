@@ -17,15 +17,23 @@ macOS：根据“关于本机”中的芯片或处理器选择安装包：M 系�
 
 ## 统信 UOS 20 x64 桌面端
 
-已确认目标电脑为 **统信 UOS 20 专业版、x86_64 / amd64、内核 4.19、glibc 2.28**。该电脑未安装 Flatpak，且当前配置的软件源索引显示 Flatpak 无安装候选。**目前没有针对这台电脑完成构建和实机验收的桌面安装包。**
+面向 **UOS 20 专业版、amd64、内核 4.19、系统 glibc 2.28** 的[个人 fork 原生兼容性测试版（0.3.11）](https://github.com/meansoft0527/SAG-Wiki/releases/tag/uos20-v0.3.11-r1)已发布。此 DEB 随带私有 GTK、WebKitGTK 与 glibc 2.36 运行库，安装到 `/usr/lib/sag-wiki`；无需 Flatpak、系统 WebKitGTK 4.1 或用户命名空间，不替换系统 glibc 或修改内核设置。
 
-此前的 Flatpak 实验方案不再作为这台电脑的交付路线，其自动发布步骤已移除。无需继续运行 ARM64 检测脚本或尝试从当前源安装 Flatpak。软件源中没有候选包仅说明当前源或索引不可提供该包，不能据此推断所有 UOS 软件源都不提供 Flatpak。
+下载 [amd64 DEB](https://github.com/meansoft0527/SAG-Wiki/releases/download/uos20-v0.3.11-r1/SAG-Wiki-0.3.11-UOS20-amd64.deb)、[对应 SHA-256](https://github.com/meansoft0527/SAG-Wiki/releases/download/uos20-v0.3.11-r1/SAG-Wiki-0.3.11-UOS20-amd64.deb.sha256) 和[原生环境检查脚本](https://github.com/meansoft0527/SAG-Wiki/releases/download/uos20-v0.3.11-r1/check-uos20-native.sh)，放在同一目录后执行：
 
-正在实现不依赖 Flatpak 的原生 DEB 兼容方案：保留 Tauri 2，将 GTK、WebKitGTK 和 glibc 2.36 隔离放置在 `/usr/lib/sag-wiki`，为桌面、CLI、QPDF 和子进程配置私有加载器与库搜索路径。它不替换系统 glibc，也不要求向 UOS 添加其他发行版的软件源。该方案仍在实际构建与测试中，尚不能作为已验证的安装方法；内核 4.19 和真实 UOS 桌面验收仍待完成。
+```sh
+sha256sum -c SAG-Wiki-0.3.11-UOS20-amd64.deb.sha256
+sh check-uos20-native.sh
+sudo dpkg -i ./SAG-Wiki-0.3.11-UOS20-amd64.deb
+```
 
-目标机还报告 `/proc/sys/kernel/unprivileged_userns_clone` 与 `/proc/sys/user/max_user_namespaces` 均不存在。本方案沿用 Tauri/WebKitGTK 4.1 旧接口的默认运行方式，不依赖用户命名空间；WebKit 内容进程没有命名空间隔离，应用 CSP 和 IPC 权限保持原实现。
+安装后从应用菜单启动 **SAG Wiki**，或在普通用户终端执行 `sag-desktop`。除上述系统基线外，需要系统已有 `xdg-utils`。后续更新使用新版 DEB 覆盖安装，当前不提供 Linux 应用内更新包。
 
-不要替换系统 glibc、将 WebKitGTK 4.0 冒充为 4.1，或混入其他发行版的软件源。只有实际发布的安装包才会提供下载入口；当前可在[项目发布页](https://github.com/Zleap-AI/SAG-Wiki/releases)查看已发布版本，但不能将现有 Windows、macOS 或 Linux ARM64 包视为本机可用版本。
+目标机报告用户命名空间的两个 sysctl 接口均不存在。此包沿用 Tauri/WebKitGTK 4.1 旧接口的默认原生运行方式：WebKit 内容进程没有命名空间隔离，应用 CSP 和 IPC 权限保持原实现；包内不提供 setuid 辅助程序。
+
+同一最终 DEB 已在 **Linux 4.19.0-27-amd64（4.19.316）、glibc 2.28、用户命名空间禁用**的独立虚拟机中完成安装、CLI、QPDF、完整首次引导界面及后台 RPC 验证。可查看[验收记录](https://github.com/meansoft0527/SAG-Wiki/actions/runs/46634040589)、[真实界面截图](https://github.com/meansoft0527/SAG-Wiki/releases/download/uos20-v0.3.11-r1/uos20-kernel419-smoke.png)与[构建元数据](https://github.com/meansoft0527/SAG-Wiki/releases/download/uos20-v0.3.11-r1/build.json)。这不等同于 UOS 20 专业版实机验收；输入法、托盘、文件对话框和实际业务资料流程仍需手动确认，本次未使用真实模型凭据测试在线问答。
+
+此前的 Flatpak 源码仅作实验参考，不是此目标的安装路线。其他架构或平台的安装包不适用于这台 amd64 电脑。
 
 ## Linux ARM64 桌面端（其他系统）
 

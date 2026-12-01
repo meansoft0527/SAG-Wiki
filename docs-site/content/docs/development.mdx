@@ -30,21 +30,21 @@ npm run dev
 
 前端服务器不能替代 Tauri 的本地文件与检索接口。验证完整桌面流程时使用 Tauri 开发入口。
 
-## UOS 20 x64 兼容性构建状态
+## UOS 20 x64 兼容性构建与发布
 
-已确认目标为 UOS 20 专业版、amd64、内核 4.19、glibc 2.28，Flatpak 未安装且当前源索引无安装候选。现有 Tauri 2 原生包的 WebKitGTK 4.1 依赖尚不能在该目标上满足；原 Flatpak 原型不再作为本机交付方案。
+已确认目标为 UOS 20 专业版、amd64、内核 4.19、glibc 2.28；未安装 Flatpak，且目标机报告用户命名空间 sysctl 接口缺失。实际交付为[个人 fork 的 0.3.11 原生 DEB 测试版](https://github.com/meansoft0527/SAG-Wiki/releases/tag/uos20-v0.3.11-r1)。
 
-`packaging/uos20-native/target.json` 记录目标要求。新增 `packaging/uos20-native/Dockerfile`、`build.sh` 与 `scripts/package-uos20-native.py`，在独立 amd64 Linux 源码副本中构建，避免覆盖本机已有 CLI、QPDF 和资源。构建入口为 `npm run package:uos20:native`；Docker 用法见仓库中的 `packaging/uos20-native/README.md`。
+`packaging/uos20-native/Dockerfile` 与 `build.sh` 在独立 Linux amd64 源码副本中构建桌面、CLI 和 QPDF。运行库位于 `/usr/lib/sag-wiki`，ELF 解释器与 RPATH 指向私有 glibc/GTK/WebKitGTK；WebKit 子进程、图形配置和字体路径同步重定位。系统程序通过恢复宿主环境的 `xdg-open` 启动器打开。采用旧 Tauri/GTK 4.1 默认运行方式，不依赖用户命名空间，不提供命名空间沙箱或特权辅助程序；应用 CSP 与 IPC 保持原实现。
 
-该 DEB 使用 `/usr/lib/sag-wiki` 私有运行库，不替换宿主 glibc。ELF 解释器和 RPATH 指向私有库；WebKit 内置的子进程路径同步重定位。目标机报告用户命名空间接口缺失，因此采用 Tauri/WebKitGTK 4.1 旧接口的默认原生运行方式，不强制启用命名空间沙箱，也不提供特权辅助程序；应用原有 CSP 和 IPC 权限保持不变。此方案尚在实际构建与验证中，不能据此宣称 UOS 实机兼容。
+构建入口为 `npm run package:uos20:native`，Docker 用法见仓库 `packaging/uos20-native/README.md`。已有原生构建产物可通过 `scripts/repackage-uos20-native.py` 完成最终打包；它校验输入 DEB，并保证桌面、CLI、QPDF 原生文件摘要不变。DEB 的控制段与数据段均固定为 xz，兼容旧版 dpkg。
 
 ```sh
 python3 scripts/verify-uos20-private-runtime.py /path/to/extracted-package
 ```
 
-该检查验证 x64 ELF、私有解释器、RPATH 及直接依赖是否齐全。原有 `verify-uos20-native-abi.py` 仍用于直接依赖宿主 glibc 2.28 的包，不适用于携带较新私有 glibc 的格式。两个检查均不能代替 glibc 2.28 用户空间的实际安装、桌面及后台服务测试，或内核 4.19 的 UOS 实机验收。
+本次 964 个 ELF 通过架构、私有解释器、glibc 版本需求及依赖完整性检查，26 项 CLI 安装回归通过。最终 DEB 在禁用用户命名空间的 Linux 4.19/glibc 2.28 虚拟机中完成安装、PDF 检查、完整首次引导界面及后台 RPC 验证，并人工复核截图。原生编译提交为 `9046274`，最终打包提交为 `2db5d07`；详细记录见发布附件 `build.json` 和[最终验收任务](https://github.com/meansoft0527/SAG-Wiki/actions/runs/46634040589)。UOS 实机验收仍待完成。
 
-Flatpak 源码仅保留为实验参考，命令改为 `npm run package:uos20:flatpak:experimental`。工作流 **Experimental Flatpak x64 build** 只保留构建和 CI 附件，不再创建 GitHub Release。它仍要求构建、运行环境具备 Flatpak，不能作为已确认 UOS 目标的安装方法。平台状态见[下载安装](/zh/docs/installation#统信-uos-20-x64-桌面端)。
+原 `verify-uos20-native-abi.py` 只适用于直接依赖宿主 glibc 2.28 的包，不适用于携带私有 glibc 2.36 的格式。Flatpak 源码与 `package:uos20:flatpak:experimental` 仅保留为实验参考。安装与运行限制见[下载安装](/zh/docs/installation#统信-uos-20-x64-桌面端)。
 
 ## Linux ARM64 桌面包与发布
 
