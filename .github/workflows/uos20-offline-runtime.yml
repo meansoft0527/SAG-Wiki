@@ -1,6 +1,11 @@
 name: UOS 20 offline Python Phenom compatibility
 on:
   workflow_dispatch:
+  push:
+    branches: [codex/uos20-x64-private-runtime]
+    paths:
+      - '.github/workflows/uos20-offline-runtime.yml'
+      - 'packaging/uos20-native/probe-offline-python.py'
 permissions:
   contents: read
 jobs:
