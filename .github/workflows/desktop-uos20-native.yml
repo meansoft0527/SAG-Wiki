@@ -29,6 +29,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - name: Check packaging Python names before native compilation
+        run: |
+          python3 -m venv .cache/uos20-lint
+          .cache/uos20-lint/bin/pip install ruff==0.17.6
+          .cache/uos20-lint/bin/ruff check --select F821,F823 scripts/package-uos20-native.py scripts/verify-uos20-private-runtime.py scripts/stage_uos20_resources.py packaging/uos20-native/smoke-uos20-native.py packaging/uos20-native/capture-x11.py
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         id: cargo-cache
         with:
@@ -67,6 +72,11 @@ jobs:
           cp release-artifacts/uos20-native/native-root/usr/lib/sag-wiki/runtime-packages.txt release-artifacts/uos20-native/
           cd release-artifacts/uos20-native
           sha256sum *.deb build.json runtime-packages.txt check-uos20-native.sh uos20-desktop-smoke.png > SHA256SUMS-uos20-native.txt
+      - name: Make container caches readable by the runner
+        if: always()
+        run: |
+          mkdir -p .cache/uos20-cargo-registry .cache/uos20-cargo-target
+          sudo chown -R "$(id -u):$(id -g)" .cache/uos20-cargo-registry .cache/uos20-cargo-target
       - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
         if: always() && steps.cargo-cache.outputs.cache-hit != 'true'
         with:
