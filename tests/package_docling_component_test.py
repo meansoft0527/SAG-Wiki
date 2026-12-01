@@ -25,13 +25,27 @@ class ComponentPackagingTests(unittest.TestCase):
         (self.root / "models/layout/model.bin").write_bytes(b"fixture model")
         (self.root / "requirements.txt").write_text("example==1.0\n")
 
-    def package(self, output="component", *extra):
+    def package(self, output="component", *extra, platform="macos-aarch64"):
         return subprocess.run([
             sys.executable, str(SCRIPT), "--python-runtime", str(self.root / "python"),
             "--site-packages", str(self.root / "packages"), "--models", str(self.root / "models"),
             "--requirements-lock", str(self.root / "requirements.txt"),
-            "--platform", "macos-aarch64", "--output", str(self.root / output), *extra,
+            "--platform", platform, "--output", str(self.root / output), *extra,
         ], capture_output=True, text=True)
+
+    def test_linux_component_identity_and_tamper_detection(self):
+        result = self.package(platform="linux-x86_64")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        output = self.root / "component"
+        manifest = json.loads((output / "manifest.json").read_text())
+        self.assertEqual(manifest["platform"], "linux-x86_64")
+        self.assertEqual(manifest["python"], "python/bin/python3.12")
+        moved = self.root / "离线 Linux 组件"
+        output.rename(moved)
+        verify = [sys.executable, str(SCRIPT), "--verify", str(moved)]
+        self.assertEqual(subprocess.run(verify, capture_output=True).returncode, 0)
+        (moved / "models/layout/model.bin").write_bytes(b"corrupt model")
+        self.assertNotEqual(subprocess.run(verify, capture_output=True).returncode, 0)
 
     def test_component_is_relocatable_and_every_payload_file_has_a_digest(self):
         result = self.package()

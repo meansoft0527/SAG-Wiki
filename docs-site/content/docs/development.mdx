@@ -46,6 +46,12 @@ python3 scripts/verify-uos20-private-runtime.py /path/to/extracted-package
 
 原 `verify-uos20-native-abi.py` 只适用于直接依赖宿主 glibc 2.28 的包，不适用于携带私有 glibc 2.36 的格式。Flatpak 源码与 `package:uos20:flatpak:experimental` 仅保留为实验参考。安装与运行限制见[下载安装](/zh/docs/installation#统信-uos-20-x64-桌面端)。
 
+### 全离线交付适配（尚未发布）
+
+现有 UOS 兼容性测试版仅包含应用与桌面运行库，不是全功能离线套装。正在补齐本地问答与决策模型、文档 OCR、音视频转写组件、首次运行自动配置及断网业务验收；在全部验证完成前，不应将现有 DEB 当作全离线交付包。
+
+离线文档组件打包器 `scripts/package-docling-component.py` 已支持 `--platform linux-x86_64`，使用独立 Python 3.12 目录，并校验全部负载的大小和 SHA-256。平台清单与重定位、篡改检测测试通过只证明打包格式可用，不证明 Python 原生依赖在 UOS 20 上兼容，也不代表模型推理验收通过。
+
 ## Linux ARM64 桌面包与发布
 
 在原生 ARM64 的 Debian 12 环境中安装 Rust、Node.js、`libwebkit2gtk-4.1-dev`、`libayatana-appindicator3-dev`、`libxdo-dev`、`libssl-dev`、`librsvg2-dev`、`build-essential`、`pkg-config`、`patchelf`、`unzip`、`python3` 和 `xdg-utils`，然后运行：

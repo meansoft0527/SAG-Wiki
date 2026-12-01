@@ -17,7 +17,11 @@ import tempfile
 
 
 COMPONENT_VERSION = "2.140.0-documents.1"
-PLATFORMS = {"macos-aarch64": "python/bin/python3.12", "windows-x86_64": "python/python.exe"}
+PLATFORMS = {
+    "macos-aarch64": "python/bin/python3.12",
+    "windows-x86_64": "python/python.exe",
+    "linux-x86_64": "python/bin/python3.12",
+}
 
 
 def digest(path):

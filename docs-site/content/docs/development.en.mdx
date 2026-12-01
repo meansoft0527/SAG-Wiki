@@ -46,6 +46,12 @@ All 964 ELF files passed architecture, private interpreter, glibc requirements a
 
 The original `verify-uos20-native-abi.py` applies only to packages linked directly against host glibc 2.28, not this private-glibc 2.36 format. Flatpak source and `package:uos20:flatpak:experimental` remain experimental references. See [Installation](/en/docs/installation#uniontech-uos-20-x64-desktop) for usage and limitations.
 
+### Fully offline delivery adaptation (not released)
+
+The published UOS compatibility test release contains the app and desktop runtime, not a complete offline suite. Local answer and decision models, document OCR, audio/video transcription, automatic first-run configuration and disconnected business-flow acceptance still need implementation and verification. Do not treat the current DEB as a fully offline deliverable.
+
+`scripts/package-docling-component.py` now accepts `--platform linux-x86_64`, using an independent Python 3.12 directory and checking every payload file’s size and SHA-256. Passing platform-manifest, relocation and tampering tests establishes the packaging format only; it does not establish native Python dependency compatibility on UOS 20 or successful model inference.
+
 ## Linux ARM64 desktop packaging and publishing
 
 On native ARM64 Debian 12, install Rust, Node.js, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `libxdo-dev`, `libssl-dev`, `librsvg2-dev`, `build-essential`, `pkg-config`, `patchelf`, `unzip`, `python3` and `xdg-utils`, then run:
