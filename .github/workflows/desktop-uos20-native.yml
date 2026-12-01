@@ -42,6 +42,9 @@ jobs:
             sag-uos20-native-builder
       - name: Install and smoke test on glibc 2.28 without system WebKitGTK 4.1
         run: |
+          if sysctl kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
           # These outer-container options permit nested user/mount namespaces.
           # The application still uses WebKit's own bubblewrap/seccomp sandbox.
           docker run --platform linux/amd64 --name sag-uos20-test \

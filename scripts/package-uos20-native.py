@@ -25,23 +25,7 @@ def elf(path):
         return stream.read(4) == b'\x7fELF'
 
 
-def package(runtime, desktop, output):
-    sys.path.insert(0, str(ROOT / 'scripts'))
-    from stage_uos20_resources import copy_resources
-    version = json.loads((ROOT / 'package.json').read_text())['version']
-    config = json.loads((ROOT / 'src-tauri/tauri.conf.json').read_text())
-    if version != config['version'] or config['productName'] != 'SAG Wiki' or config['identifier'] != 'com.sag.desktop':
-        raise ValueError('Desktop product identity/version mismatch')
-    output.mkdir(parents=True, exist_ok=True)
-    stage = output / 'native-root'
-    if stage.exists():
-        raise ValueError(f'Remove stale staging directory first: {stage}')
-    app = stage / PREFIX.lstrip('/')
-    resources = app / 'usr/lib/SAG Wiki'
-    resources.mkdir(parents=True)
-    copy_resources(ROOT / 'src-tauri', resources, config['bundle']['resources'])
-    (app / 'usr/bin').mkdir(parents=True)
-    shutil.copy2(desktop, app / 'usr/bin/sag-desktop')
+def stage_runtime(runtime, app, stage):
     private = app / 'runtime'
     # Keep all runtime modules (including dlopen inputs), assets and copyright notices.
     for name in ('usr/lib', 'usr/share', 'etc/fonts', 'etc/ssl/certs'):
@@ -104,11 +88,59 @@ def package(runtime, desktop, output):
                 subprocess.run(['patchelf', '--force-rpath', '--set-rpath',
                                 ':'.join(filter(None, [relative, '$ORIGIN', library_path])), str(path)], check=True)
         manifest.append(str(path.relative_to(stage)))
+    return manifest
+
+
+def package(runtime, desktop, output):
+    sys.path.insert(0, str(ROOT / 'scripts'))
+    from stage_uos20_resources import copy_resources
+    version = json.loads((ROOT / 'package.json').read_text())['version']
+    config = json.loads((ROOT / 'src-tauri/tauri.conf.json').read_text())
+    if version != config['version'] or config['productName'] != 'SAG Wiki' or config['identifier'] != 'com.sag.desktop':
+        raise ValueError('Desktop product identity/version mismatch')
+    cli = ROOT / 'src-tauri/bin/sag'
+    qpdf = ROOT / 'src-tauri/bin/qpdf/bin/qpdf'
+    identity = json.loads(run(str(cli), '--build-info'))
+    if identity['version'] != version or identity['channel'] != 'release':
+        raise ValueError('Matching release CLI required')
+    for executable in (desktop, cli, qpdf):
+        if not elf(executable) or not os.access(executable, os.X_OK):
+            raise ValueError(f'Missing native executable: {executable}')
+    run(str(qpdf), '--version')
+    output.mkdir(parents=True, exist_ok=True)
+    stage = output / 'native-root'
+    if stage.exists():
+        raise ValueError(f'Remove stale staging directory first: {stage}')
+    app = stage / PREFIX.lstrip('/')
+    resources = app / 'usr/lib/SAG Wiki'
+    resources.mkdir(parents=True)
+    copy_resources(ROOT / 'src-tauri', resources, config['bundle']['resources'])
+    (app / 'usr/bin').mkdir(parents=True)
+    shutil.copy2(desktop, app / 'usr/bin/sag-desktop')
+    manifest = stage_runtime(runtime, app, stage)
     launcher = stage / 'usr/bin/sag-desktop'
     launcher.parent.mkdir(parents=True)
-    launcher.write_text('''#!/bin/sh
-set -eu
+    (app / 'fonts.conf').write_text('<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd"><fontconfig><include ignore_missing="yes">/etc/fonts/fonts.conf</include><dir>' + PREFIX + '/runtime/usr/share/fonts</dir></fontconfig>\n')
+    environment = ('GIO_MODULE_DIR', 'GSETTINGS_SCHEMA_DIR', 'GDK_PIXBUF_MODULE_FILE',
+                   'XDG_DATA_DIRS', 'WEBKIT_EXEC_PATH', 'WEBKIT_INJECTED_BUNDLE_PATH',
+                   'LIBGL_DRIVERS_PATH', 'FONTCONFIG_FILE', 'WEBKIT_DISABLE_DMABUF_RENDERER',
+                   '__EGL_VENDOR_LIBRARY_FILENAMES', 'WEBKIT_FORCE_SANDBOX', 'PATH')
+    save = '\n'.join('if [ "${' + name + '+x}" = x ]; then export SAG_UOS_HOST_' + name + '="${' + name + '}"; fi' for name in environment)
+    host_tools = app / 'host-tools'
+    host_tools.mkdir()
+    restore = '\n'.join('if [ "${SAG_UOS_HOST_' + name + '+x}" = x ]; then export ' + name + '="$SAG_UOS_HOST_' + name + '"; else unset ' + name + '; fi\nunset SAG_UOS_HOST_' + name for name in environment)
+    # Host browsers/file managers must not inherit modules compiled for private libc.
+    opener = host_tools / 'xdg-open'
+    opener.write_text('#!/bin/sh\nset -eu\n' + restore + '\nexec /usr/bin/xdg-open "$@"\n')
+    opener.chmod(0o755)
+    launcher.write_text('#!/bin/sh\nset -eu\n' + save + '''
 base=/usr/lib/sag-wiki
+export PATH="$base/host-tools:$PATH"
+export LIBGL_DRIVERS_PATH="$base/runtime/usr/lib/x86_64-linux-gnu/dri"
+export __EGL_VENDOR_LIBRARY_FILENAMES="$base/runtime/usr/share/glvnd/egl_vendor.d/50_mesa.json"
+export WEBKIT_DISABLE_DMABUF_RENDERER=1
+export WEBKIT_FORCE_SANDBOX=1
+export FONTCONFIG_FILE="$base/fonts.conf"
 export WEBKIT_EXEC_PATH="$base/runtime/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1"
 export WEBKIT_INJECTED_BUNDLE_PATH="$WEBKIT_EXEC_PATH/injected-bundle"
 export GIO_MODULE_DIR="$base/runtime/usr/lib/x86_64-linux-gnu/gio/modules"
@@ -143,7 +175,7 @@ Categories=Office;Utility;
             source_hash.update(name.encode() + b'\0' + hashlib.sha256(source.read_bytes()).digest())
     (app / 'runtime-packages.txt').write_text(run('dpkg-query', '--admindir=' + str(runtime / 'var/lib/dpkg'), '-W', '-f=${Package}\t${Version}\t${Architecture}\n') + '\n')
     metadata = {'version': version, 'source_tree_sha256': source_hash.hexdigest(), 'format': 'deb-private-runtime',
-                'source_commit': run('git', 'rev-parse', 'HEAD'),
+                'build_identity': identity, 'source_commit': run('git', 'rev-parse', 'HEAD'),
                 'source_dirty': bool(run('git', 'status', '--porcelain')),
                 'host_glibc': '2.28', 'private_glibc': '2.36',
                 'elf_files': manifest, 'physical_uos_acceptance': 'not-performed'}
