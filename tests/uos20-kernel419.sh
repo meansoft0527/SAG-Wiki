@@ -4,6 +4,8 @@ set -euo pipefail
 artifacts=$(realpath "$1")
 mkdir -p "$2"
 workspace=$(realpath "$2")
+cpu_model=${SAG_UOS20_VM_CPU:-qemu64}
+case "$cpu_model" in qemu64|phenom) ;; *) echo "Unsupported acceptance CPU: $cpu_model" >&2; exit 2;; esac
 mkdir -p "$workspace/kernel" "$workspace/root" "$workspace/initrd"
 sudo apt-get update
 sudo apt-get install -y --no-install-recommends qemu-system-x86 busybox-static cpio kmod e2fsprogs
@@ -34,6 +36,8 @@ export LANG=C.UTF-8
 /usr/local/bin/busybox ip link set lo up
 printf 'Kernel acceptance: '; uname -r
 printf 'Userspace acceptance: '; getconf GNU_LIBC_VERSION
+printf 'CPU acceptance: '; sed -n 's/^model name[[:space:]]*: //p' /proc/cpuinfo | head -1
+printf 'CPU flags: '; sed -n 's/^flags[[:space:]]*: //p' /proc/cpuinfo | head -1
 # Exercise the target's missing/unavailable user-namespace capability.
 if [ -w /proc/sys/kernel/unprivileged_userns_clone ]; then
   echo 0 > /proc/sys/kernel/unprivileged_userns_clone
@@ -84,9 +88,9 @@ chmod 755 "$workspace/initrd/init"
 truncate -s 4G "$workspace/root.img"
 sudo mkfs.ext4 -q -F -O ^metadata_csum_seed,^orphan_file -d "$workspace/root" "$workspace/root.img"
 accelerator=tcg,thread=multi
-if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accelerator=kvm; fi
+if [ "$cpu_model" = qemu64 ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accelerator=kvm; fi
 set +e
-timeout 360s qemu-system-x86_64 -accel "$accelerator" -cpu qemu64 -m 3072 -smp 2 \
+timeout 600s qemu-system-x86_64 -accel "$accelerator" -cpu "$cpu_model" -m 3072 -smp 2 \
   -kernel "$workspace/kernel/extracted/boot/vmlinuz-$kernel_version" -initrd "$workspace/initramfs.gz" \
   -drive "file=$workspace/root.img,format=raw,if=virtio" \
   -object rng-random,id=rng0,filename=/dev/urandom -device virtio-rng-pci,rng=rng0 \
