@@ -27,6 +27,14 @@ def elf(path):
         return stream.read(4) == b'\x7fELF'
 
 
+def file_digest(path):
+    value = hashlib.sha256()
+    with path.open('rb') as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b''):
+            value.update(block)
+    return value.hexdigest()
+
+
 def stage_runtime(runtime, app, stage):
     private = app / 'runtime'
     # Keep all runtime modules (including dlopen inputs), assets and copyright notices.
@@ -95,7 +103,7 @@ def stage_runtime(runtime, app, stage):
     return manifest
 
 
-def package(runtime, desktop, output):
+def package(runtime, desktop, output, offline=None):
     sys.path.insert(0, str(ROOT / 'scripts'))
     from stage_uos20_resources import copy_resources
     version = json.loads((ROOT / 'package.json').read_text())['version']
@@ -119,10 +127,17 @@ def package(runtime, desktop, output):
     resources = app / 'usr/lib/SAG Wiki'
     resources.mkdir(parents=True)
     copy_resources(ROOT / 'src-tauri', resources, config['bundle']['resources'])
+    offline_metadata = None
+    if offline is not None:
+        from stage_uos20_offline_resources import stage as stage_offline
+        offline_metadata = stage_offline(offline, resources)
     (app / 'usr/bin').mkdir(parents=True)
     shutil.copy2(desktop, app / 'usr/bin/sag-desktop')
     private = app / 'runtime'
     manifest = stage_runtime(runtime, app, stage)
+    if offline is not None:
+        from stage_uos20_offline_resources import refresh_relocated_manifests
+        refresh_relocated_manifests(resources)
     launcher = stage / 'usr/bin/sag-desktop'
     launcher.parent.mkdir(parents=True)
     (app / 'fonts.conf').write_text('<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd"><fontconfig><include ignore_missing="yes">/etc/fonts/fonts.conf</include><dir>' + PREFIX + '/runtime/usr/share/fonts</dir></fontconfig>\n')
@@ -154,6 +169,9 @@ export XDG_DATA_DIRS="$base/runtime/usr/share:${XDG_DATA_DIRS:-/usr/local/share:
 exec "$base/usr/bin/sag-desktop" "$@"
 ''')
     launcher.chmod(0o755)
+    if offline is not None:
+        launcher.write_text(launcher.read_text().replace('base=/usr/lib/sag-wiki',
+            'export SAG_UOS_OFFLINE=1\nbase=/usr/lib/sag-wiki'))
     # gdk-pixbuf's generated cache contains absolute module paths.
     cache = private / 'usr/lib/x86_64-linux-gnu/gdk-pixbuf-2.0/2.10.0/loaders.cache'
     if cache.exists():
@@ -184,11 +202,14 @@ Categories=Office;Utility;
                 'host_glibc': '2.28', 'private_glibc': '2.36',
                 'elf_files': manifest, 'physical_uos_acceptance': 'not-performed', 'requires_user_namespaces': False,
                 'renderer_mode': 'upstream Tauri WebKitGTK 4.1 default; no namespace sandbox'}
+    if offline_metadata is not None:
+        metadata['offline_delivery'] = offline_metadata
     (app / 'build.json').write_text(json.dumps(metadata, indent=2) + '\n')
     control = stage / 'DEBIAN'
     control.mkdir()
+    package_version = version + ('+uos20offline.1' if offline is not None else '')
     (control / 'control').write_text(f'''Package: sag-wiki-uos20
-Version: {version}
+Version: {package_version}
 Architecture: amd64
 Maintainer: meansoft0527 <meansoft0527@users.noreply.github.com>
 Depends: libc6 (>= 2.28), xdg-utils
@@ -199,12 +220,13 @@ Description: SAG Wiki desktop with private compatibility runtime for UOS 20
  Bundles GTK, WebKitGTK and glibc under /usr/lib/sag-wiki.
  Does not replace host libraries. Physical UOS acceptance is pending.
 ''')
-    artifact = output / f'SAG-Wiki-{version}-UOS20-amd64.deb'
+    suffix = '-Offline' if offline is not None else ''
+    artifact = output / f'SAG-Wiki-{version}-UOS20-amd64{suffix}.deb'
     subprocess.run(['dpkg-deb', '--root-owner-group', '-Zxz', '-z6', '--uniform-compression', '--build', str(stage), str(artifact)], check=True)
     members = subprocess.check_output(['ar', 't', str(artifact)], text=True).splitlines()
     if members != ['debian-binary', 'control.tar.xz', 'data.tar.xz']:
         raise ValueError(f'Unexpected DEB compression: {members}')
-    (output / (artifact.name + '.sha256')).write_text(hashlib.sha256(artifact.read_bytes()).hexdigest() + '  ' + artifact.name + '\n')
+    (output / (artifact.name + '.sha256')).write_text(file_digest(artifact) + '  ' + artifact.name + '\n')
     print(artifact)
 
 
@@ -213,5 +235,6 @@ if __name__ == '__main__':
     parser.add_argument('--runtime', type=Path, required=True)
     parser.add_argument('--target', type=Path, required=True)
     parser.add_argument('--output', type=Path, default=ROOT / 'release-artifacts/uos20-native')
+    parser.add_argument('--offline-resources', type=Path, help='Verified complete Linux model/document/media resource tree')
     args = parser.parse_args()
-    package(args.runtime, args.target, args.output)
+    package(args.runtime, args.target, args.output, args.offline_resources)

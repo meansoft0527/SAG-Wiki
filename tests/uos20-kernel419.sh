@@ -28,6 +28,11 @@ sudo cp "$artifacts"/*.deb "$workspace/root/artifacts/"
 sudo chroot "$workspace/root" /bin/sh -c 'set -e; dpkg -i /artifacts/*.deb; getconf GNU_LIBC_VERSION'
 sudo cp /bin/busybox "$workspace/root/usr/local/bin/busybox"
 sudo cp packaging/uos20-native/smoke-uos20-native.py packaging/uos20-native/capture-x11.py "$workspace/root/usr/local/bin/"
+if [ -n "${SAG_UOS20_NUMERICAL_KIT:-}" ]; then
+  test -f "$SAG_UOS20_NUMERICAL_KIT/python/bin/python3.12"
+  sudo cp -a "$SAG_UOS20_NUMERICAL_KIT" "$workspace/root/numerical-kit"
+  sudo cp packaging/uos20-native/probe-offline-python.py "$workspace/root/usr/local/bin/"
+fi
 cat > "$workspace/vm-init" <<'INIT'
 #!/bin/sh
 exec >/dev/console 2>&1
@@ -47,7 +52,19 @@ if [ -w /proc/sys/user/max_user_namespaces ]; then
 fi
 echo 'VM acceptance: user namespaces unavailable; upstream Tauri GTK 4.1 default mode'
 if runuser -u sagtest -- xvfb-run -a dbus-run-session -- python3 /usr/local/bin/smoke-uos20-native.py; then
-  echo SAG_UOS_KERNEL419_ACCEPTANCE_PASS
+  numerical_status=0
+  if [ -d /numerical-kit ]; then
+    private=/usr/lib/sag-wiki/runtime/usr/lib/x86_64-linux-gnu
+    runuser -u sagtest -- env PYTHONPATH=/numerical-kit/site-packages \
+      OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
+      "$private/ld-linux-x86-64.so.2" --library-path "$private" \
+      /numerical-kit/python/bin/python3.12 -u /usr/local/bin/probe-offline-python.py || numerical_status=$?
+  fi
+  if [ "$numerical_status" -eq 0 ]; then
+    echo SAG_UOS_KERNEL419_ACCEPTANCE_PASS
+  else
+    echo SAG_UOS_NUMERICAL_ACCEPTANCE_FAIL
+  fi
 else
   echo SAG_UOS_KERNEL419_ACCEPTANCE_FAIL
 fi
@@ -85,12 +102,14 @@ exec switch_root /newroot /sbin/sag-uos-vm-init
 INITRD
 chmod 755 "$workspace/initrd/init"
 (cd "$workspace/initrd"; find . -print0 | sudo cpio --null -o --format=newc) | gzip -1 > "$workspace/initramfs.gz"
-truncate -s 4G "$workspace/root.img"
+image_size=4G
+if [ -n "${SAG_UOS20_NUMERICAL_KIT:-}" ]; then image_size=12G; fi
+truncate -s "$image_size" "$workspace/root.img"
 sudo mkfs.ext4 -q -F -O ^metadata_csum_seed,^orphan_file -d "$workspace/root" "$workspace/root.img"
 accelerator=tcg,thread=multi
 if [ "$cpu_model" = qemu64 ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accelerator=kvm; fi
 set +e
-timeout 600s qemu-system-x86_64 -accel "$accelerator" -cpu "$cpu_model" -m 3072 -smp 2 \
+timeout -k 10s 900s qemu-system-x86_64 -accel "$accelerator" -cpu "$cpu_model" -m 4096 -smp 2 \
   -kernel "$workspace/kernel/extracted/boot/vmlinuz-$kernel_version" -initrd "$workspace/initramfs.gz" \
   -drive "file=$workspace/root.img,format=raw,if=virtio" \
   -object rng-random,id=rng0,filename=/dev/urandom -device virtio-rng-pci,rng=rng0 \
