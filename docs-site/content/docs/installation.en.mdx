@@ -25,6 +25,8 @@ The previous Flatpak experiment is no longer the delivery route for this target;
 
 A native DEB compatibility approach without Flatpak is being implemented. It retains Tauri 2 and isolates GTK, WebKitGTK and glibc 2.36 under `/usr/lib/sag-wiki`, with private interpreters and library search paths for the desktop, CLI, QPDF and child processes. It does not replace system glibc or add another distribution’s repositories. Actual builds and tests are still in progress; this is not yet a verified installation method. Kernel 4.19 and physical UOS desktop acceptance remain pending.
 
+The target also reports that `/proc/sys/kernel/unprivileged_userns_clone` and `/proc/sys/user/max_user_namespaces` are both absent. This approach uses the upstream Tauri/WebKitGTK 4.1 legacy API default runtime and does not require user namespaces. WebKit content processes have no namespace isolation; existing app CSP and IPC permissions remain unchanged.
+
 Do not replace system glibc, substitute WebKitGTK 4.0 for 4.1, or mix distribution repositories. Download links will refer only to actual published installers. The [project releases page](https://github.com/Zleap-AI/SAG-Wiki/releases) lists existing releases; Windows, macOS and Linux ARM64 installers are not compatible packages for this target.
 
 ## Linux ARM64 desktop (other systems)

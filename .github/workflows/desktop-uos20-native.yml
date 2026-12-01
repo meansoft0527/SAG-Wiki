@@ -33,7 +33,7 @@ jobs:
         run: |
           python3 -m venv .cache/uos20-lint
           .cache/uos20-lint/bin/pip install ruff==0.17.6
-          .cache/uos20-lint/bin/ruff check --select F821,F823 scripts/package-uos20-native.py scripts/verify-uos20-private-runtime.py scripts/stage_uos20_resources.py packaging/uos20-native/smoke-uos20-native.py packaging/uos20-native/capture-x11.py
+          .cache/uos20-lint/bin/ruff check --select F821,F823 scripts/package-uos20-native.py scripts/repackage-uos20-native.py scripts/verify-uos20-private-runtime.py scripts/stage_uos20_resources.py packaging/uos20-native/smoke-uos20-native.py packaging/uos20-native/capture-x11.py
       - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
         id: cargo-cache
         with:
@@ -57,13 +57,8 @@ jobs:
             sag-uos20-native-builder
       - name: Install and smoke test on glibc 2.28 without system WebKitGTK 4.1
         run: |
-          if sysctl kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
-            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          fi
-          # These outer-container options permit nested user/mount namespaces.
-          # The application still uses WebKit's own bubblewrap/seccomp sandbox.
+          # Use the upstream Tauri GTK 4.1 runtime with standard Docker isolation.
           docker run --platform linux/amd64 --name sag-uos20-test \
-            --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
             -v "$PWD/release-artifacts/uos20-native:/artifacts:ro" \
             sag-uos20-native-test
           docker cp sag-uos20-test:/tmp/uos20-desktop-smoke.png release-artifacts/uos20-native/

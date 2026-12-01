@@ -3,7 +3,7 @@
 Target: UOS Desktop 20 Pro, amd64, kernel 4.19, host glibc 2.28.
 No Flatpak, host WebKitGTK 4.1 or replacement of host libc is required.
 
-This is a compatibility build in progress, not a physically accepted UOS release.
+This is a compatibility build in progress, not a physically accepted UOS release. The target reports that both user-namespace sysctl interfaces are absent.
 The application keeps Tauri 2 and carries a private Debian 12 GTK/WebKitGTK/glibc
 runtime under `/usr/lib/sag-wiki/runtime`. All dynamic ELF executables have an absolute
 private interpreter and all dynamic libraries use a private RPATH. Host commands
@@ -30,7 +30,9 @@ this format because its binaries use a private libc newer than host 2.28. Run
 
 Before publishing, install the actual DEB in a clean glibc 2.28 amd64 userspace,
 run the CLI, exercise the desktop and backend with a real non-root user, and
-verify WebKit child processes and sandbox startup. Do not disable WebKit sandbox
-or pretend that a Docker host kernel proves kernel 4.19 compatibility. The target
+verify WebKit child processes and actual rendering. This build uses the upstream
+Tauri/WebKitGTK 4.1 default mode, without namespace sandboxing. It requires no
+user namespaces or privileged helpers. App CSP and IPC permissions are unchanged.
+A Docker host kernel does not prove kernel 4.19 compatibility. The target
 UOS machine must still verify input methods, tray, file dialogs and real imports.
 Publish only tested artifacts with matching source provenance and accurate notes.

@@ -36,7 +36,7 @@ npm run dev
 
 `packaging/uos20-native/target.json` 记录目标要求。新增 `packaging/uos20-native/Dockerfile`、`build.sh` 与 `scripts/package-uos20-native.py`，在独立 amd64 Linux 源码副本中构建，避免覆盖本机已有 CLI、QPDF 和资源。构建入口为 `npm run package:uos20:native`；Docker 用法见仓库中的 `packaging/uos20-native/README.md`。
 
-该 DEB 使用 `/usr/lib/sag-wiki` 私有运行库，不替换宿主 glibc。ELF 解释器和 RPATH 指向私有库；WebKit 内置的子进程、bubblewrap 和 D-Bus 代理路径同步重定位，保留沙箱。此方案尚在实际构建与验证中，不能据此宣称 UOS 实机兼容。
+该 DEB 使用 `/usr/lib/sag-wiki` 私有运行库，不替换宿主 glibc。ELF 解释器和 RPATH 指向私有库；WebKit 内置的子进程路径同步重定位。目标机报告用户命名空间接口缺失，因此采用 Tauri/WebKitGTK 4.1 旧接口的默认原生运行方式，不强制启用命名空间沙箱，也不提供特权辅助程序；应用原有 CSP 和 IPC 权限保持不变。此方案尚在实际构建与验证中，不能据此宣称 UOS 实机兼容。
 
 ```sh
 python3 scripts/verify-uos20-private-runtime.py /path/to/extracted-package

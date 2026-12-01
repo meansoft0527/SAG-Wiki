@@ -36,7 +36,7 @@ The confirmed target is UOS Desktop 20 Pro, amd64, kernel 4.19 and glibc 2.28. F
 
 `packaging/uos20-native/target.json` records the target requirements. The new `packaging/uos20-native/Dockerfile`, `build.sh` and `scripts/package-uos20-native.py` build from an isolated amd64 Linux source copy, preserving the existing local CLI, QPDF and resources. The entry point is `npm run package:uos20:native`; see `packaging/uos20-native/README.md` in the repository for Docker instructions.
 
-The DEB uses a private runtime under `/usr/lib/sag-wiki` without replacing host glibc. ELF interpreters and RPATH point to private libraries. WebKit’s compiled child-process, bubblewrap and D-Bus proxy paths are relocated while preserving its sandbox. Actual builds and validation are in progress; this does not establish physical UOS compatibility.
+The DEB uses a private runtime under `/usr/lib/sag-wiki` without replacing host glibc. ELF interpreters and RPATH point to private libraries. WebKit’s compiled child-process paths are relocated. The target reports absent user-namespace interfaces, so this package uses the upstream Tauri/WebKitGTK 4.1 legacy API default mode without namespace sandboxing or privileged helpers. Existing app CSP and IPC permissions remain unchanged. Actual builds and validation are in progress; this does not establish physical UOS compatibility.
 
 ```sh
 python3 scripts/verify-uos20-private-runtime.py /path/to/extracted-package

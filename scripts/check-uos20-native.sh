@@ -11,13 +11,10 @@ echo "Host glibc: $glibc; kernel: $(uname -r)"
 dpkg --compare-versions "$glibc" ge 2.28 || { echo 'FAIL: host glibc >= 2.28 required'; failed=1; }
 kernel=$(uname -r | cut -d- -f1)
 dpkg --compare-versions "$kernel" ge 4.19 || { echo 'FAIL: kernel >= 4.19 required'; failed=1; }
-if [ -r /proc/sys/kernel/unprivileged_userns_clone ] && [ "$(cat /proc/sys/kernel/unprivileged_userns_clone)" = 0 ]; then
-    echo 'FAIL: unprivileged user namespaces disabled; WebKit sandbox cannot start'
-    failed=1
-fi
+echo 'INFO: This package uses the upstream Tauri/WebKitGTK 4.1 default runtime; user namespaces are not required.'
 command -v xdg-open >/dev/null 2>&1 || { echo 'FAIL: xdg-utils required'; failed=1; }
 if [ "$failed" -ne 0 ]; then
-    echo 'Host checks failed. Do not replace system glibc or disable the WebKit sandbox.'
+    echo 'Host checks failed. Do not replace system glibc.'
     exit 1
 fi
-echo 'Static host checks passed. Actual namespace creation, desktop and physical UOS acceptance still required.'
+echo 'Static host checks passed. Desktop and physical UOS acceptance still required.'

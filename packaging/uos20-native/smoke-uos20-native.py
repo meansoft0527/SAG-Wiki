@@ -2,7 +2,6 @@
 """Run the actual installed private-runtime CLI, QPDF and desktop as a normal user."""
 import json
 import os
-import re
 from pathlib import Path
 import signal
 import subprocess
@@ -17,18 +16,6 @@ def process_args():
         except (FileNotFoundError, PermissionError, ProcessLookupError):
             pass
     return '\n'.join(result)
-
-
-def renderer_sandboxed():
-    for directory in Path('/proc').glob('[0-9]*'):
-        try:
-            if b'/wk/WebKitWebProcess' not in (directory / 'cmdline').read_bytes():
-                continue
-            if re.search(r'^Seccomp:\s+2$', (directory / 'status').read_text(), re.M):
-                return True
-        except (FileNotFoundError, PermissionError, ProcessLookupError):
-            pass
-    return False
 
 
 BASE = Path('/usr/lib/sag-wiki')
@@ -74,7 +61,6 @@ with tempfile.TemporaryDirectory(prefix='sag-uos-native-smoke-') as temp:
                     assert process.poll() is None
                     names = process_args()
                     assert '/wk/WebKitWebProcess' in names
-                    assert renderer_sandboxed(), 'WebKit content process has no active seccomp sandbox'
                     log.flush(); log.seek(0)
                     output = log.read()
                     assert not any(error in output for error in ('GLIBC_', 'symbol lookup error', 'Failed to execute child process', 'bwrap:')), output

@@ -73,6 +73,8 @@ def stage_runtime(runtime, app, stage):
         'usr/lib/x86_64-linux-gnu/blas', 'usr/lib/x86_64-linux-gnu/lapack'))
     manifest = []
     for path in app.rglob('*'):
+        if path.is_file() and not path.is_symlink() and path.stat().st_mode & 0o6000:
+            path.chmod(path.stat().st_mode & 0o777)
         if not elf(path):
             continue
         header = run('readelf', '-h', str(path))
@@ -142,7 +144,6 @@ export PATH="$base/host-tools:$PATH"
 export LIBGL_DRIVERS_PATH="$base/runtime/usr/lib/x86_64-linux-gnu/dri"
 export __EGL_VENDOR_LIBRARY_FILENAMES="$base/runtime/usr/share/glvnd/egl_vendor.d/50_mesa.json"
 export WEBKIT_DISABLE_DMABUF_RENDERER=1
-export WEBKIT_FORCE_SANDBOX=1
 export FONTCONFIG_FILE="$base/fonts.conf"
 export WEBKIT_EXEC_PATH="$base/runtime/usr/lib/x86_64-linux-gnu/webkit2gtk-4.1"
 export WEBKIT_INJECTED_BUNDLE_PATH="$WEBKIT_EXEC_PATH/injected-bundle"
@@ -181,7 +182,8 @@ Categories=Office;Utility;
                 'build_identity': identity, 'source_commit': run('git', 'rev-parse', 'HEAD'),
                 'source_dirty': bool(run('git', 'status', '--porcelain')),
                 'host_glibc': '2.28', 'private_glibc': '2.36',
-                'elf_files': manifest, 'physical_uos_acceptance': 'not-performed'}
+                'elf_files': manifest, 'physical_uos_acceptance': 'not-performed', 'requires_user_namespaces': False,
+                'renderer_mode': 'upstream Tauri WebKitGTK 4.1 default; no namespace sandbox'}
     (app / 'build.json').write_text(json.dumps(metadata, indent=2) + '\n')
     control = stage / 'DEBIAN'
     control.mkdir()
