@@ -2,6 +2,7 @@
 # Run the exact native DEB on a real Linux 4.19 kernel and glibc 2.28 userspace.
 set -euo pipefail
 artifacts=$(realpath "$1")
+mkdir -p "$2"
 workspace=$(realpath "$2")
 mkdir -p "$workspace/kernel" "$workspace/root" "$workspace/initrd"
 sudo apt-get update
