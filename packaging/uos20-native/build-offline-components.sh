@@ -23,7 +23,7 @@ for profile in documents media; do
   fi
   "$uv" pip install --python "$stage/python/bin/python3.12" --target "$stage/site-packages" \
     --require-hashes --torch-backend cpu "${options[@]}" \
-    --requirements "$root/scripts/docling/requirements-$profile-linux-x86_64.txt"
+    --requirements "$root/packaging/uos20-native/requirements-$profile-phenom.txt"
   if [[ "$profile" = documents ]]; then
     PYTHONPATH="$stage/site-packages" "$stage/python/bin/python3.12" -m docling.cli.tools models download \
       layout tableformer rapidocr --rapidocr-backend-lang onnxruntime:ch --output-dir "$stage/models"
@@ -35,7 +35,7 @@ for profile in documents media; do
   fi
   python3 "$root/scripts/package-docling-component.py" --platform linux-x86_64 --profile "$profile" \
     --python-runtime "$stage/python" --site-packages "$stage/site-packages" --models "$stage/models" \
-    --requirements-lock "$root/scripts/docling/requirements-$profile-linux-x86_64.txt" \
+    --requirements-lock "$root/packaging/uos20-native/requirements-$profile-phenom.txt" \
     --autoinstall "${extra[@]}" --output "$output/components/docling-$profile"
 done
 

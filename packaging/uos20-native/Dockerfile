@@ -1,5 +1,5 @@
 FROM --platform=linux/amd64 debian:bookworm-slim AS runtime
-RUN apt-get -o Acquire::Retries=5 update && apt-get -o Acquire::Retries=5 install -y --no-install-recommends libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libxdo3 libglu1-mesa libglut3.12 ca-certificates shared-mime-info gsettings-desktop-schemas fonts-noto-cjk && rm -rf /var/lib/apt/lists/*
+RUN apt-get -o Acquire::Retries=5 update && apt-get -o Acquire::Retries=5 install -y --no-install-recommends libwebkit2gtk-4.1-0 libayatana-appindicator3-1 libxdo3 libglu1-mesa libglut3.12 libgomp1 libatomic1 ca-certificates shared-mime-info gsettings-desktop-schemas fonts-noto-cjk && rm -rf /var/lib/apt/lists/*
 FROM runtime AS builder
 COPY install-build-deps.sh /usr/local/bin/install-build-deps
 RUN --mount=type=cache,target=/var/cache/apt sh /usr/local/bin/install-build-deps build-essential pkg-config libssl-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libxdo-dev librsvg2-dev patchelf file unzip python3 curl git xz-utils
