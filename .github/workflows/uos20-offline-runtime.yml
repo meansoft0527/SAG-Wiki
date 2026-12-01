@@ -8,6 +8,7 @@ on:
       - 'packaging/uos20-native/probe-offline-python.py'
 permissions:
   contents: read
+  actions: read
 jobs:
   baseline:
     if: github.repository == 'meansoft0527/SAG-Wiki'
@@ -40,23 +41,23 @@ jobs:
           "$uv" pip install --python "$root/python/bin/python3.12" --target "$root/site-packages" \
             --no-build --require-hashes --torch-backend cpu --requirements scripts/docling/requirements-documents-linux-x86_64.txt
           cp scripts/docling/requirements-documents-linux-x86_64.txt "$root/requirements.txt"
-      - name: Execute numerical kernels with Phenom CPU and no network
-        timeout-minutes: 10
+      - name: Execute numerical kernels in the complete Linux 4.19 Phenom VM
+        timeout-minutes: 25
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SAG_UOS20_VM_CPU: phenom
         run: |
-          docker build -t sag-uos20-phenom-probe - <<'DOCKER'
-          FROM debian:bookworm-slim
-          RUN apt-get update && apt-get install -y --no-install-recommends qemu-user-static libgomp1 libstdc++6 libglib2.0-0 libgl1 && rm -rf /var/lib/apt/lists/*
-          CMD ["/usr/bin/qemu-x86_64-static", "-cpu", "phenom", "/kit/python/bin/python3.12", "-u", "/probe.py"]
-          DOCKER
-          timeout 480s docker run --rm --network none \
-            -v "$PWD/release-artifacts/uos20-offline-runtime:/kit:ro" \
-            -v "$PWD/packaging/uos20-native/probe-offline-python.py:/probe.py:ro" \
-            -e PYTHONPATH=/kit/site-packages \
-            -e OMP_NUM_THREADS=1 -e OPENBLAS_NUM_THREADS=1 \
-            -e HF_HUB_OFFLINE=1 -e TRANSFORMERS_OFFLINE=1 \
-            sag-uos20-phenom-probe
+          mkdir -p release-artifacts/uos20-numerical-deb
+          gh release download uos20-v0.3.11-r1 --repo "$GITHUB_REPOSITORY" \
+            --pattern '*.deb' --pattern '*.deb.sha256' --dir release-artifacts/uos20-numerical-deb
+          (cd release-artifacts/uos20-numerical-deb; sha256sum -c *.deb.sha256)
+          export SAG_UOS20_NUMERICAL_KIT="$PWD/release-artifacts/uos20-offline-runtime"
+          bash tests/uos20-kernel419.sh release-artifacts/uos20-numerical-deb .cache/uos20-phenom-numerical-vm
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: UOS20-offline-runtime-baseline-diagnostics
-          path: release-artifacts/uos20-offline-runtime/requirements.txt
+          path: |
+            release-artifacts/uos20-offline-runtime/requirements.txt
+            release-artifacts/uos20-numerical-deb/*.log
+            release-artifacts/uos20-numerical-deb/*.png
