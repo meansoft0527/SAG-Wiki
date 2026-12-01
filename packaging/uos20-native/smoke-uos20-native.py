@@ -73,6 +73,9 @@ with tempfile.TemporaryDirectory(prefix='sag-uos-native-smoke-') as temp:
                     assert visual['distinct_sampled_colors'] >= 64 and visual['blue_samples'] >= 20, 'First-run application UI did not become ready'
                     print('Rendered first-run UI:', visual)
                     print('PASS: release CLI, QPDF, desktop window, WebKit process and managed backend on old userspace')
+                    offline_probe = Path('/usr/local/bin/offline-acceptance.py')
+                    if offline_probe.is_file():
+                        runpy.run_path(str(offline_probe))['verify'](data, Path(temp))
                     break
                 time.sleep(1)
             else:

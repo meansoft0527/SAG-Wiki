@@ -28,6 +28,9 @@ sudo cp "$artifacts"/*.deb "$workspace/root/artifacts/"
 sudo chroot "$workspace/root" /bin/sh -c 'set -e; dpkg -i /artifacts/*.deb; getconf GNU_LIBC_VERSION'
 sudo cp /bin/busybox "$workspace/root/usr/local/bin/busybox"
 sudo cp packaging/uos20-native/smoke-uos20-native.py packaging/uos20-native/capture-x11.py "$workspace/root/usr/local/bin/"
+if [ -f packaging/uos20-native/offline-acceptance.py ]; then
+  sudo cp packaging/uos20-native/offline-acceptance.py "$workspace/root/usr/local/bin/"
+fi
 if [ -n "${SAG_UOS20_NUMERICAL_KIT:-}" ]; then
   test -f "$SAG_UOS20_NUMERICAL_KIT/python/bin/python3.12"
   sudo cp -a "$SAG_UOS20_NUMERICAL_KIT" "$workspace/root/numerical-kit"
@@ -104,12 +107,23 @@ chmod 755 "$workspace/initrd/init"
 (cd "$workspace/initrd"; find . -print0 | sudo cpio --null -o --format=newc) | gzip -1 > "$workspace/initramfs.gz"
 image_size=4G
 if [ -n "${SAG_UOS20_NUMERICAL_KIT:-}" ]; then image_size=12G; fi
+if [ "${SAG_UOS20_FULL_OFFLINE:-0}" = 1 ]; then image_size=32G; fi
 truncate -s "$image_size" "$workspace/root.img"
 sudo mkfs.ext4 -q -F -O ^metadata_csum_seed,^orphan_file -d "$workspace/root" "$workspace/root.img"
 accelerator=tcg,thread=multi
 if [ "$cpu_model" = qemu64 ] && [ -r /dev/kvm ] && [ -w /dev/kvm ]; then accelerator=kvm; fi
+memory=4096
+cpus=2
+vm_timeout=900
+if [ "${SAG_UOS20_FULL_OFFLINE:-0}" = 1 ]; then
+  memory=$(awk '/MemTotal/ {print int($2/1024)-2048}' /proc/meminfo)
+  if [ "$memory" -gt 12288 ]; then memory=12288; fi
+  if [ "$memory" -lt 4096 ]; then memory=4096; fi
+  cpus=4
+  vm_timeout=1800
+fi
 set +e
-timeout -k 10s 900s qemu-system-x86_64 -accel "$accelerator" -cpu "$cpu_model" -m 4096 -smp 2 \
+timeout -k 10s "${vm_timeout}s" qemu-system-x86_64 -accel "$accelerator" -cpu "$cpu_model" -m "$memory" -smp "$cpus" \
   -kernel "$workspace/kernel/extracted/boot/vmlinuz-$kernel_version" -initrd "$workspace/initramfs.gz" \
   -drive "file=$workspace/root.img,format=raw,if=virtio" \
   -object rng-random,id=rng0,filename=/dev/urandom -device virtio-rng-pci,rng=rng0 \
@@ -122,3 +136,7 @@ cat "$artifacts/kernel419-serial.log"
 grep -q '^SAG_UOS_KERNEL419_ACCEPTANCE_PASS' "$artifacts/kernel419-serial.log"
 sudo debugfs -R "dump /tmp/uos20-desktop-smoke.png $artifacts/uos20-kernel419-smoke.png" "$workspace/root.img"
 test -s "$artifacts/uos20-kernel419-smoke.png"
+if [ "${SAG_UOS20_FULL_OFFLINE:-0}" = 1 ]; then
+  sudo debugfs -R "dump /tmp/uos20-offline-acceptance.txt $artifacts/uos20-offline-acceptance.txt" "$workspace/root.img"
+  test -s "$artifacts/uos20-offline-acceptance.txt"
+fi

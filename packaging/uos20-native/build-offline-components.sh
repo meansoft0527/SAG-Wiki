@@ -1,6 +1,7 @@
 #!/bin/bash
 # Online build host only. Target installation never invokes uv or a downloader.
 set -euo pipefail
+export PYTHONDONTWRITEBYTECODE=1
 [[ $(uname -s) = Linux && $(uname -m) = x86_64 ]]
 root=$(cd "$(dirname "$0")/../.." && pwd)
 output=$(realpath -m "${1:?output directory required}")
@@ -79,4 +80,7 @@ PATH="$component/bin:$PATH" PYTHONPATH="$component/site-packages" \
   "$component/python/bin/python3.12" "$root/core/src/docling_media_runner.py" \
   "$root/core/assets/media-probe.wav" --artifacts-path "$component/models" \
   --output-file "$output/qa/media.md" --probe > "$output/qa/media.log" 2>&1
+for profile in documents media; do
+  python3 "$root/scripts/package-docling-component.py" --verify "$output/components/docling-$profile"
+done
 echo 'Real-model component probes passed on build host; Phenom VM acceptance is still required.'
