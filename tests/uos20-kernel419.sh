@@ -54,6 +54,7 @@ sudo install -m 755 "$workspace/vm-init" "$workspace/root/sbin/sag-uos-vm-init"
 mkdir -p "$workspace/initrd"/{bin,sbin,proc,sys,dev,newroot,lib/modules}
 cp /bin/busybox "$workspace/initrd/bin/"
 ln -s busybox "$workspace/initrd/bin/sh"
+ln -s ../bin/busybox "$workspace/initrd/sbin/modprobe"
 sudo cp -a "$workspace/kernel/extracted/lib/modules/$kernel_version" "$workspace/initrd/lib/modules/"
 sudo depmod -b "$workspace/initrd" "$kernel_version"
 cat > "$workspace/initrd/init" <<'INITRD'
@@ -66,6 +67,7 @@ mount -t devtmpfs devtmpfs /dev
 modprobe virtio_pci
 modprobe virtio_blk
 modprobe virtio_rng
+modprobe crc32c_generic
 modprobe ext4
 for attempt in 1 2 3 4 5 6 7 8 9 10; do
   mount -t ext4 /dev/vda /newroot && break
@@ -93,6 +95,6 @@ vm_status=$?
 set -e
 cat "$artifacts/kernel419-serial.log"
 [ "$vm_status" -eq 0 ]
-rg -q '^SAG_UOS_KERNEL419_ACCEPTANCE_PASS' "$artifacts/kernel419-serial.log"
+grep -q '^SAG_UOS_KERNEL419_ACCEPTANCE_PASS' "$artifacts/kernel419-serial.log"
 sudo debugfs -R "dump /tmp/uos20-desktop-smoke.png $artifacts/uos20-kernel419-smoke.png" "$workspace/root.img"
 test -s "$artifacts/uos20-kernel419-smoke.png"
