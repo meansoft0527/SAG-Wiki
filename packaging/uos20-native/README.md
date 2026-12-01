@@ -1,0 +1,36 @@
+# UOS 20 amd64 private-runtime DEB
+
+Target: UOS Desktop 20 Pro, amd64, kernel 4.19, host glibc 2.28.
+No Flatpak, host WebKitGTK 4.1 or replacement of host libc is required.
+
+This is a compatibility build in progress, not a physically accepted UOS release.
+The application keeps Tauri 2 and carries a private Debian 12 GTK/WebKitGTK/glibc
+runtime under `/usr/lib/sag-wiki/runtime`. All dynamic ELF executables have an absolute
+private interpreter and all dynamic libraries use a private RPATH. Host commands
+are not given `LD_LIBRARY_PATH`. Runtime copyright notices are included.
+
+Build from an isolated Linux source copy (all CLI/resource outputs are overwritten
+there). Do not mount the normal macOS worktree writable:
+
+```sh
+docker build --platform linux/amd64 -t sag-uos20-native-builder \
+  -f packaging/uos20-native/Dockerfile packaging/uos20-native
+docker run --platform linux/amd64 --name sag-uos20-build \
+  -e SAG_UOS20_ISOLATED_BUILD=1 \
+  -v /absolute/isolated-source:/work \
+  -v sag-uos20-cargo:/cargo/registry -v sag-uos20-target:/target \
+  sag-uos20-native-builder
+```
+
+Output: `release-artifacts/uos20-native/SAG-Wiki-VERSION-UOS20-amd64.deb`
+and SHA-256 file. `native-root/usr/lib/sag-wiki/build.json` records source identity and
+pending physical acceptance. The original host-ABI checker deliberately rejects
+this format because its binaries use a private libc newer than host 2.28. Run
+`verify-uos20-private-runtime.py` for this format instead.
+
+Before publishing, install the actual DEB in a clean glibc 2.28 amd64 userspace,
+run the CLI, exercise the desktop and backend with a real non-root user, and
+verify WebKit child processes and sandbox startup. Do not disable WebKit sandbox
+or pretend that a Docker host kernel proves kernel 4.19 compatibility. The target
+UOS machine must still verify input methods, tray, file dialogs and real imports.
+Publish only tested artifacts with matching source provenance and accurate notes.

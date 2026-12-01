@@ -1,4 +1,5 @@
 {
+  "填写 DeepSeek 接口地址和密钥，保存后可使用内置 BGE 检索。问答时，选中的证据会发送至你配置的服务。": "Enter your DeepSeek endpoint and API key to use built-in BGE retrieval. When you ask a question, selected evidence is sent to your configured service.",
   "waiting_local": "Waiting for local parsing",
   "running_local": "Parsing locally",
   "starting": "Starting",

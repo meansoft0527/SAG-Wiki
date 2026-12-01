@@ -173,12 +173,49 @@ fn rank(mut candidates: Vec<Candidate>) -> Vec<Candidate> {
     candidates
 }
 
+fn evidence_seeds<'a>(
+    candidates: impl Iterator<Item = &'a Candidate>,
+    limit: usize,
+    prefer_distinct_documents: bool,
+) -> Vec<Candidate> {
+    if !prefer_distinct_documents || limit == 0 {
+        return candidates.take(limit).cloned().collect();
+    }
+    let mut documents = HashSet::new();
+    let mut preferred = Vec::new();
+    let mut overflow = Vec::new();
+    for candidate in candidates {
+        if documents.insert(candidate.document_id) {
+            preferred.push(candidate);
+            if preferred.len() == limit {
+                break;
+            }
+        } else if overflow.len() < limit {
+            overflow.push(candidate);
+        }
+    }
+    preferred.into_iter().chain(overflow).take(limit).cloned().collect()
+}
+
 #[derive(serde::Serialize)]
 pub struct SearchOutput {
     pub results: Vec<Candidate>,
     pub trace: Vec<Trace>,
 }
-pub async fn search<F, Fut>(
+
+#[derive(Default)]
+pub struct ScoredCandidates {
+    pub candidates: Vec<Candidate>,
+    pub followup_queries: Vec<String>,
+}
+
+impl From<Vec<Candidate>> for ScoredCandidates {
+    fn from(candidates: Vec<Candidate>) -> Self {
+        Self { candidates, followup_queries: vec![] }
+    }
+}
+
+pub async fn search<F, Fut, Scored>(
     store: &Store,
     query: &str,
     scope: &[String],
@@ -189,13 +226,14 @@ pub async fn search<F, Fut>(
 ) -> Result<SearchOutput>
 where
     F: FnMut(Vec<Candidate>, Vec<Candidate>) -> Fut,
-    Fut: Future<Output = Result<Vec<Candidate>>>,
+    Fut: Future<Output = Result<Scored>>,
+    Scored: Into<ScoredCandidates>,
 {
     let mut options = options.clone();
     options.candidate_k = 100;
     retrieve_inner(store, query, SearchScope::Paths(scope), &[], &options, cancel, Some(100), score, progress).await
 }
-pub async fn retrieve<F, Fut>(
+pub async fn retrieve<F, Fut, Scored>(
     store: &Store,
     query: &str,
     scope: &[String],
@@ -207,11 +245,12 @@ pub async fn retrieve<F, Fut>(
 ) -> Result<SearchOutput>
 where
     F: FnMut(Vec<Candidate>, Vec<Candidate>) -> Fut,
-    Fut: Future<Output = Result<Vec<Candidate>>>,
+    Fut: Future<Output = Result<Scored>>,
+    Scored: Into<ScoredCandidates>,
 {
     retrieve_in_scope(store, query, SearchScope::Paths(scope), references, options, cancel, score, progress).await
 }
-pub(crate) async fn retrieve_in_scope<F, Fut>(
+pub(crate) async fn retrieve_in_scope<F, Fut, Scored>(
     store: &Store,
     query: &str,
     scope: SearchScope<'_>,
@@ -223,11 +262,12 @@ pub(crate) async fn retrieve_in_scope<F, Fut>(
 ) -> Result<SearchOutput>
 where
     F: FnMut(Vec<Candidate>, Vec<Candidate>) -> Fut,
-    Fut: Future<Output = Result<Vec<Candidate>>>,
+    Fut: Future<Output = Result<Scored>>,
+    Scored: Into<ScoredCandidates>,
 {
     retrieve_inner(store, query, scope, references, options, cancel, None, score, progress).await
 }
-async fn retrieve_inner<F, Fut>(
+async fn retrieve_inner<F, Fut, Scored>(
     store: &Store,
     query: &str,
     scope: SearchScope<'_>,
@@ -240,7 +280,8 @@ async fn retrieve_inner<F, Fut>(
 ) -> Result<SearchOutput>
 where
     F: FnMut(Vec<Candidate>, Vec<Candidate>) -> Fut,
-    Fut: Future<Output = Result<Vec<Candidate>>>,
+    Fut: Future<Output = Result<Scored>>,
+    Scored: Into<ScoredCandidates>,
 {
     let version = store.version()?;
     if options.max_hops > 2 { bail!("SAG2 V10 最多扩展两轮") }
@@ -269,6 +310,8 @@ where
     let mut protected = IndexMap::new();
     let mut trace = vec![];
     let mut latest = IndexMap::<i64, Candidate>::new();
+    let mut followup_queries: Vec<String> = vec![];
+    let mut local_expansion = false;
     for hop in 0..=options.max_hops {
         if cancel.is_cancelled() {
             bail!("已停止")
@@ -284,7 +327,7 @@ where
         } else {
             vec![]
         };
-        if hop > 0 && terms.is_empty() {
+        if hop > 0 && terms.is_empty() && followup_queries.is_empty() {
             break;
         };
         progress(
@@ -341,15 +384,54 @@ where
                     .join(" OR ")
             );
             let required = terms.iter().map(|term| quote(&term.term)).collect::<Vec<_>>();
-            let lists = store.candidate_queries_in_scope(
-                &ranking,
-                &required,
-                scope,
-                references,
-                &excluded,
-                options.candidate_k,
-            )?;
-            interleave(lists, options.candidate_k)
+            let lists = if required.is_empty() {
+                vec![]
+            } else {
+                store.candidate_queries_in_scope(
+                    &ranking, &required, scope, references, &excluded, options.candidate_k,
+                )?
+            };
+            let base = interleave(lists, options.candidate_k);
+            let followup_budget = options.candidate_k / 5;
+            if followup_queries.is_empty() || followup_budget == 0 {
+                base
+            } else {
+                let mut followup_lists = vec![];
+                for title in corpus.linked_titles(query, &retained)? {
+                    if cancel.is_cancelled() { bail!("已停止") }
+                    let clause = format!("title:{}", quote(&title));
+                    let title_query = format!("{clause} AND ({expression} OR {clause})");
+                    let candidates = store.candidate_query_in_scope(
+                        &title_query, None, scope, references, &excluded, 4,
+                    )?;
+                    let exact = candidates.into_iter()
+                        .filter(|candidate| crate::sag2_v10::linked_title_key(&candidate.title) == title)
+                        .collect::<Vec<_>>();
+                    if !exact.is_empty() {
+                        followup_lists.push(exact);
+                    }
+                }
+                for followup in &followup_queries {
+                    if cancel.is_cancelled() { bail!("已停止") }
+                    let expression = match_query(followup);
+                    if !expression.is_empty() {
+                        followup_lists.push(store.candidate_query_in_scope(
+                            &expression, None, scope, references, &excluded, followup_budget,
+                        )?);
+                    }
+                }
+                let supplemental = interleave(followup_lists, followup_budget);
+                let mut seen_ids = HashSet::new();
+                supplemental.into_iter().chain(base)
+                    .filter(|candidate| seen_ids.insert(candidate.id))
+                    .take(options.candidate_k)
+                    .enumerate()
+                    .map(|(order, mut candidate)| {
+                        candidate.order = order;
+                        candidate
+                    })
+                    .collect()
+            }
         };
         if candidates.is_empty() {
             break;
@@ -365,6 +447,11 @@ where
         pool.extend(candidates.iter().map(|c| (c.id, c.clone())));
         let mut evidence = if hop > 0 {
             let mut e = carried.clone();
+            if !followup_queries.is_empty() {
+                for candidate in e.values_mut() {
+                    candidate.previous_score = Some(candidate.score);
+                }
+            }
             e.extend(
                 candidates
                     .iter()
@@ -383,7 +470,8 @@ where
             previous.sort_by(|a,b| b.score.total_cmp(&a.score).then(a.id.cmp(&b.id)));
             history.extend(previous.into_iter().map(|c| (c.id,c)));
             pool = history.into_iter().take(count-incoming.len()).chain(incoming.into_iter().map(|c| (c.id,c))).collect();
-            evidence = retained.iter().take(10).cloned().map(|mut c| {c.previous_score=Some(c.score);c}).collect();
+            evidence = evidence_seeds(retained.iter(), 10, local_expansion).into_iter()
+                .map(|mut c| {c.previous_score=Some(c.score);c}).collect();
         }
         trace.push(Trace {
             hop,
@@ -392,7 +480,10 @@ where
             evidence: evidence.iter().map(|c: &Candidate| c.id).collect(),
         });
         progress("Jev 正在判断相关原文", pool.len());
-        retained = rank(score(pool.into_values().collect(), evidence).await?);
+        let scored = score(pool.into_values().collect(), evidence).await?.into();
+        retained = rank(scored.candidates);
+        followup_queries = scored.followup_queries;
+        local_expansion |= !followup_queries.is_empty();
         latest.extend(retained.iter().map(|c| (c.id,c.clone())));
         if cancel.is_cancelled() {
             bail!("已停止")
@@ -401,12 +492,11 @@ where
             bail!("索引已更新，请重新查询")
         };
         seen.extend(retained.iter().map(|c| c.id));
-        frontier = retained
-            .iter()
-            .filter(|c| !expanded.contains(&c.id))
-            .take(options.seed_k)
-            .cloned()
-            .collect();
+        frontier = evidence_seeds(
+            retained.iter().filter(|candidate| !expanded.contains(&candidate.id)),
+            options.seed_k,
+            local_expansion,
+        );
         expanded.extend(frontier.iter().map(|c| c.id));
     }
     if let Some(limit) = file_limit {
@@ -502,6 +592,35 @@ mod tests {
         assert_eq!(names.len(), 3);
         assert!(names[0].2.contains("smith"));
     }
+    #[test]
+    fn local_evidence_seeds_keep_distinct_documents_before_repeated_passages() {
+        let first = c(1);
+        let mut duplicate = c(2);
+        duplicate.document_id = first.document_id;
+        let other = c(3);
+        let candidates = [first, duplicate, other];
+        let ids = |distinct| evidence_seeds(candidates.iter(), 2, distinct)
+            .into_iter().map(|candidate| candidate.id).collect::<Vec<_>>();
+        assert_eq!(ids(false), [1, 2]);
+        assert_eq!(ids(true), [1, 3]);
+    }
+    #[test]
+    fn linked_titles_favor_names_mentioned_by_separate_sources() {
+        let corpus = crate::sag2_v10::Corpus::new(&[
+            ("Temple Grove.md".into(), String::new()),
+            ("Cedar Lake.txt".into(), String::new()),
+        ]).unwrap();
+        let mut first = c(1);
+        first.content = "Dana was born in Temple Grove and moved to Cedar Lake.".into();
+        first.score = 0.7;
+        let mut second = c(2);
+        second.content = "The records say Temple Grove.".into();
+        second.score = 0.4;
+        assert_eq!(
+            corpus.linked_titles("Which lake?", &[first, second]).unwrap(),
+            ["temple grove", "cedar lake"],
+        );
+    }
     #[tokio::test]
     async fn deep_search_reuses_preparation_and_refreshes_after_index_changes() {
         let dir = tempfile::tempdir().unwrap();
@@ -548,11 +667,46 @@ mod tests {
         let store = Store::open(&dir.path().join("index.sqlite")).unwrap();
         let cancel = CancellationToken::new();
         let stages = std::cell::RefCell::new(Vec::new());
-        let output = search(&store, "nebula", &[], &Retrieval::default(), &cancel,
+        let output = search::<_, _, Vec<Candidate>>(&store, "nebula", &[], &Retrieval::default(), &cancel,
             |_, _| async { panic!("a cancelled search must not score passages") },
             |stage, _| { stages.borrow_mut().push(stage.to_owned()); cancel.cancel(); }).await;
         assert_eq!(stages.borrow().first().map(String::as_str), Some("正在加载搜索索引"));
         assert_eq!(output.err().unwrap().to_string(), "已停止");
+    }
+
+    #[tokio::test]
+    async fn followup_retrieves_new_evidence_within_the_original_scope() {
+        let dir = tempfile::tempdir().unwrap();
+        let allowed = dir.path().join("allowed");
+        let outside = dir.path().join("outside");
+        std::fs::create_dir(&allowed).unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(allowed.join("initial.txt"), "nebula observation").unwrap();
+        std::fs::write(allowed.join("followup.txt"), "sandalwood provenance").unwrap();
+        std::fs::write(outside.join("outside.txt"), "sandalwood private material").unwrap();
+        let store = Store::open(&dir.path().join("index.sqlite")).unwrap();
+        for path in [&allowed, &outside] {
+            let root = store.add_root(path).unwrap();
+            store.scan(&root, |_| {}).unwrap();
+        }
+        let scope = vec![allowed.canonicalize().unwrap().to_string_lossy().into_owned()];
+        let options = Retrieval { candidate_k: 10, max_hops: 1, ..Default::default() };
+        let output = retrieve(
+            &store, "nebula", &scope, &[], &options, &CancellationToken::new(),
+            |mut candidates, _| async move {
+                let initial = candidates.iter().all(|candidate| !candidate.content.contains("sandalwood"));
+                for candidate in &mut candidates {
+                    candidate.score = 0.9;
+                }
+                Ok(ScoredCandidates {
+                    candidates,
+                    followup_queries: if initial { vec!["sandalwood".into()] } else { vec![] },
+                })
+            }, |_, _| {},
+        ).await.unwrap();
+        assert_eq!(output.trace.len(), 2);
+        assert!(output.results.iter().any(|candidate| candidate.path.ends_with("followup.txt")));
+        assert!(output.results.iter().all(|candidate| !candidate.path.ends_with("outside.txt")));
     }
 
     #[tokio::test]
@@ -754,7 +908,7 @@ mod oracle_tests {
                                 };
                                 c
                             })
-                            .collect())
+                            .collect::<Vec<_>>())
                     }
                 },
                 |_, _| {},

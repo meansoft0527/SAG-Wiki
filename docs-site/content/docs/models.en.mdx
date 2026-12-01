@@ -77,6 +77,93 @@ The answer-model test asks for a short reply; output length follows the model se
 3. Save, select that model in Q&A and ask a question with verifiable sources.
 4. Adjust prompts, reasoning or tool permissions under [Q&A settings](/en/docs/chat#qa-settings-in-detail).
 
+## Run a local decision model with Ollama
+
+The repository script `scripts/local_decision.py` translates SAG2 SystemOne requests into structured scores from a local Ollama model. Start Ollama on the same machine (`127.0.0.1:11434`) with `OLLAMA_NO_CLOUD=1` set on the Ollama server and confirm the model is already imported. If Ollama uses a different local port, pass `--ollama-port` to the adapter. Run this from the repository root:
+
+```bash
+python3 scripts/local_decision.py --model qwen2.5:7b
+```
+
+In the desktop decision model settings, select **Custom**, enter `http://127.0.0.1:18765/v1/systemone` and model `qwen2.5:7b`, choose **No authentication**, then test and save. For the CLI, run:
+
+```bash
+sag config --url http://127.0.0.1:18765/v1/systemone --model qwen2.5:7b --auth none
+```
+
+Use the same tag in the script, Ollama, and SAG-Wiki. The adapter waits up to 90 seconds for Ollama by default. For large benchmark batches, pass `--timeout 240` and increase the caller's timeout as well. The adapter binds to loopback and handles one scoring request at a time. Its four-level evidence scores can differ from Jev's scoring distribution. Set decision scoring concurrency to 1 for the pilot and measure evidence recall and latency on representative documents. Desktop quick search and `sag -F -c` remain available when the model is unavailable. Configure a private answer service separately for cited Q&A and stage any required document converters and model files for an offline installation.
+
+To try hybrid scoring, import a local BGE-M3 model into Ollama. The following command uses embedding similarity to sort each batch, then asks Qwen to judge the top 32 candidates. The other candidates keep low-priority similarity scores. If the judge finds no plausible evidence in the batch, all candidates are ranked by embedding similarity. The desktop and CLI connection settings are the same.
+
+```bash
+python3 scripts/local_decision.py --model qwen2.5:7b --embedding-model bge-m3:567m-fp16 --rerank-count 32
+```
+
+Shortlist size affects both latency and evidence recall, especially on cross-document questions. Compare hybrid scoring with full Qwen scoring and your existing decision service on labeled examples before deployment.
+
+### Use a local cross-encoder reranker
+
+With the [BGE reranker v2 M3](https://huggingface.co/BAAI/bge-reranker-v2-m3) weights and tokenizer available locally, try this mode in a Python environment with PyTorch, Transformers, and SentencePiece installed:
+
+```bash
+python3 scripts/local_decision.py --model bge-reranker-v2-m3 --reranker-dir /path/to/model
+```
+
+Keep the same adapter URL in SAG-Wiki and use `bge-reranker-v2-m3` as the model name. This mode scores each candidate passage against the original question using local model files and can run without Ollama. It selects CUDA, Apple MPS, or CPU automatically. Stage the weights and Python dependencies before deployment and verify recall and latency on representative examples.
+
+### Plan follow-up queries from evidence
+
+With `--planner-model`, the cross-encoder mode uses a local Ollama model to decompose the question and draft follow-up queries based on entities found in retrieved passages. The reranker then rescores the current candidate pool. When a planning request fails, the adapter keeps the available reranker scores and logs the failure type. An explicit title mention in a highly scored passage from the current or previous round can raise the linked candidate's score. Previously retrieved bridge passages can retain some priority when a new follow-up sharply reduces their scores. Import the planner model into Ollama before startup and allow a longer caller timeout for evaluation.
+
+```bash
+python3 scripts/local_decision.py --model bge-reranker-v2-m3 \
+  --reranker-dir /path/to/model --planner-model qwen2.5:7b
+```
+
+With a client built from this source, add `--planner-expand` to use the proposed follow-up queries for candidate discovery. SAG-Wiki accepts these queries from a loopback IP and searches within the original scope. It also looks up indexed titles named in highly ranked passages and can raise a candidate's score when separate sources mention that title. Expansion seeds prioritize passages from different files. Follow-ups can take up to one fifth of each round's candidate slots. Enable at least one expansion round to use them.
+
+### Pilot BGE with a DeepSeek API
+
+BGE scores passages locally. DeepSeek decomposes queries through the intranet API you configure. Use the full Chat Completions URL and the DeepSeek model ID served by your gateway. If it requires bearer authentication, set `DEEPSEEK_API_KEY` in the adapter process environment.
+
+When launching from a service manager, you can set `DEEPSEEK_CHAT_URL` and `DEEPSEEK_MODEL` instead of supplying the corresponding flags. Explicit flags take precedence.
+
+The self-contained Windows intranet installer includes Python, BGE weights, and the adapter. On a fresh install, enter the DeepSeek-compatible API URL and key in **Settings → Models**. The first deep search starts the local BGE worker automatically. On save, the app tries to select a DeepSeek model from the gateway catalog. When the gateway has no catalog, the app uses the model ID shown in settings. Use the following command for a source deployment.
+
+On first startup, BGE loads local weights and runs synthetic Chinese inference before accepting searches. Startup waits up to 300 seconds and can be canceled with Stop; later searches reuse the worker. Failures distinguish missing installation files, process exit, and loading timeout, and show the actual path to `%APPDATA%\com.sag.desktop\local-model\startup.log`. The log contains the latest startup and runtime errors, without API keys. Search and Q&A use this retrieval worker; diagnose matching BGE errors in Q&A tools here first.
+
+The corrected Windows intranet runtime pins **NumPy 2.3.5, PyTorch 2.9.1 CPU, and Transformers 4.57.6**. Startup checks NumPy independently, checks its tensor interoperability with PyTorch, then loads BGE and performs inference. Every stage is logged. A legacy `cannot load module more than once per process` traceback identifies a failure during NumPy native-module initialization, before model loading; it does not establish an API configuration error or slow startup. That exception alone does not identify the CPU features or original initialization failure. The corrected startup preserves the first dependency-import exception for diagnosis.
+
+One built-in SAG `search` includes BGE cold startup and multiple scoring rounds. Its aggregate deadline is at least **900 seconds (15 minutes)**, or the configured request timeout if longer. Model API requests retain their own per-request timeout, preventing the default 120-second wrapper from prematurely cutting off retrieval. Other built-in tools and external MCP calls retain the configured request timeout. Deadline expiry cancels only that tool task; Stop continues to stop the current answer.
+
+For `bge-reranker-v2-m3` on a loopback IP, HTTP scoring requests contain at most **8 candidates and run serially within each retrieval**, including when an older profile saved a higher Jev concurrency. All candidates and stable IDs are preserved; remote services retain their original token and concurrency settings. BGE runtime logs record batch counts and elapsed time without question text, document contents, or keys.
+
+Windows CPU compatibility fix v3 disables PyTorch MKLDNN before constructing models, explicitly uses float32 and `eager` attention for BGE on CPU, and limits compute threads to 1. Logs include `CPU compatibility v3`, followed by matrix multiplication, attention-operator and actual BGE inference checks. Avoiding these optimized paths may reduce throughput. `0xc0000094` denotes a native integer divide-by-zero exception; the exit code alone cannot identify a specific CPU or virtualization defect. Diagnostic v3 records available CPU instruction features and the failing stage. Running standalone diagnostics does not modify the app; install the matching corrected package for normal operation. macOS cross-compilation and integrity checks cannot replace actual inference acceptance on the target Windows machine.
+
+The corrected intranet installer replaces the complete managed Python directory on upgrade to avoid mixing old and new NumPy files. Original documents, indexes, and model connection settings are retained. Run `local-model/sag-bge-diagnostics.exe` inside the installation directory for offline self-checking; the bundled tool recognizes its runtime location automatically and uses no PowerShell.
+
+If Windows blocks script execution, use the standalone **SAG-Wiki-Windows-BGE-Diagnostics-v3.zip**: extract the entire archive and double-click **sag-bge-diagnostics.exe**. It uses no PowerShell and changes no execution policy. The console shows the log location before asking for the SAG Wiki installation directory. It also accepts the application's executable path or the `local-model` directory, with spaces, Chinese characters, or surrounding quotes. Diagnostics wait up to 5 minutes and keep the window open after success or failure; press Enter to close it.
+
+The default log is **bge-self-check.log** beside the diagnostic executable. If that directory is not writable, the tool uses the system temporary directory and displays the actual path. Invalid installation locations, incomplete diagnostic extraction, Python launch failures, and model loading errors are logged. If organizational application controls also block the executable itself, ask the administrator to run it under existing rules. A blocked legacy PowerShell script has not started inference and may leave no log.
+
+Where PowerShell scripts are permitted, the source-tree self-check is also available; replace the installation directory:
+
+```powershell
+powershell -NoProfile -File .\scripts\test-windows-intranet.ps1 -InstallDirectory "C:\Program Files\SAG Wiki"
+```
+
+The check loads local BGE and processes synthetic text only. It does not read business documents, call DeepSeek, or require a key. The terminal shows the result log location. For missing DLLs, dependencies, or weights, restore the complete runtime. For loading timeouts, use the log to check available memory and security software interference. After BGE works, verify the DeepSeek URL, model ID, and authentication. Fast keyword search remains available for successfully indexed documents.
+
+```bash
+python3 scripts/local_decision.py --model bge-reranker-v2-m3 \
+  --reranker-dir /path/to/model --planner-model deepseek-flash \
+  --deepseek-url https://deepseek.example.internal/v1/chat/completions --planner-expand
+```
+
+Append `--check-deepseek` to check the API with a synthetic question and exit. This check does not load the BGE weights.
+
+By default the API receives the user's question only. If the intranet service is approved to process excerpts, add `--deepseek-send-evidence` so it can propose follow-up searches grounded in those excerpts. The adapter calls the explicitly configured URL and keeps available BGE scores if the API request fails. This setup runs without Ollama. Measure recall and latency with your gateway's model and representative questions.
+
 ## Connection problems
 
 Model requests from the desktop app and CLI follow the manual HTTP and HTTPS system proxy settings on Windows and macOS. `localhost`, loopback IPs, and addresses covered by the system bypass rules (such as listed intranet addresses) connect directly. A proxy change takes effect on the next model operation without a restart. When set, `HTTP_PROXY`, `HTTPS_PROXY`, and `ALL_PROXY` take precedence for their applicable requests, and `NO_PROXY` adds bypass addresses. PAC scripts and automatic proxy discovery are currently unsupported.

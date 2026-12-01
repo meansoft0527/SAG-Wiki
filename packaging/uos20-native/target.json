@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "os": "UnionTech OS Desktop 20 Pro",
+  "architecture": "amd64",
+  "elf_machine": 62,
+  "kernel_observed": "4.19.0-amd64-desktop",
+  "glibc_maximum_required": "2.28",
+  "flatpak_installed": false,
+  "flatpak_candidate_in_configured_index": null,
+  "system_webkitgtk_4_1_installed": false,
+  "delivery_status": "not-built",
+  "physical_acceptance": "not-performed"
+}

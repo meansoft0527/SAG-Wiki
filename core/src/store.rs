@@ -586,7 +586,13 @@ impl Store {
             .optional()?;
         let mut settings = match value {
             Some(v) => {
-                let mut settings: Settings = serde_json::from_str(&v)?;
+                let raw: serde_json::Value = serde_json::from_str(&v)?;
+                let answer_missing = raw.get("answer").is_none();
+                let jev_missing = raw.get("jev").is_none();
+                let mut settings: Settings = serde_json::from_value(raw)?;
+                if answer_missing || jev_missing {
+                    crate::bundled_decision::apply_defaults(&mut settings, answer_missing, jev_missing);
+                }
                 if settings.retrieval_version < crate::sag2_v10::VERSION {
                     let r = &settings.retrieval;
                     if r.candidate_k == 50 && r.seed_k == 10 && r.max_hops == 1 && r.expansion_term_limit == 20 && r.top_k == 10 && r.chunk_chars == 1000 {
@@ -597,7 +603,11 @@ impl Store {
                 }
                 settings
             },
-            None => Settings::default(),
+            None => {
+                let mut settings = Settings::default();
+                crate::bundled_decision::apply_defaults(&mut settings, true, true);
+                settings
+            }
         };
         if follows_official_update_language(&settings.updates) {
             settings.updates.source = UpdateSource::Website;
@@ -1601,6 +1611,7 @@ impl Store {
         Ok(rows)
     }
     pub(crate) fn indexable_path(path: &Path, settings: &FolderIndexOptions) -> bool {
+        if text::is_auxiliary_file(path) { return false; }
         if crate::docling::in_output(path) {
             text::is_markdown(path) && crate::docling::should_convert(&path.with_extension(""), settings)
         } else if crate::docling::is_source(path) {
@@ -3196,6 +3207,47 @@ mod tests {
         db.add_root(&notes).unwrap();
         let notes = notes.canonicalize().unwrap();
         (dir, db, notes)
+    }
+    #[test]
+    fn auxiliary_files_are_skipped_and_old_failures_clear_without_hiding_real_errors() {
+        use std::io::Write;
+        let (_dir, store, root) = setup();
+        let workbook = root.join("托管设备.xlsx");
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, xml) in [
+            ("[Content_Types].xml", r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/></Types>"#),
+            ("xl/workbook.xml", r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="设备" sheetId="1" r:id="rId1"/></sheets></workbook>"#),
+            ("xl/_rels/workbook.xml.rels", r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#),
+            ("xl/worksheets/sheet1.xml", r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>genuineworkbookmarker</t></is></c></row></sheetData></worksheet>"#),
+        ] {
+            zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(xml.as_bytes()).unwrap();
+        }
+        fs::write(&workbook, zip.finish().unwrap().into_inner()).unwrap();
+        fs::write(root.join(".ordinary.md"), "ordinarydotfilemarker").unwrap();
+        let header = [0, 5, 22, 7, 0, 2, 0, 0];
+        for name in ["._托管设备.xlsx", "._扫描.pdf", "~$托管设备.xlsx", "._正文.md"] {
+            let path = root.join(name);
+            fs::write(&path, header).unwrap();
+            store.connection().execute("INSERT INTO index_issues(path,root,error) VALUES(?,?,?)", params![path_text(&path).unwrap(),path_text(&root).unwrap(),"legacy parser error"]).unwrap();
+            store.connection().execute("INSERT INTO conversion_failures(source,root,source_hash,error,mtime,size) VALUES(?,?,?,?,?,?)",
+                params![path_text(&path).unwrap(),path_text(&root).unwrap(),"old", "legacy parser error",0,8]).unwrap();
+        }
+        let broken = root.join("真正损坏.xlsx");
+        fs::write(&broken, b"not an Excel workbook").unwrap();
+        store.scan(root.to_str().unwrap(), |_| {}).unwrap();
+        assert_eq!(store.search_files("genuineworkbookmarker", &[], 10).unwrap().len(), 1);
+        assert_eq!(store.search_files("ordinarydotfilemarker", &[], 10).unwrap().len(), 1);
+        let db = store.connection();
+        let errors: Vec<String> = db.prepare("SELECT path FROM index_issues").unwrap().query_map([], |row| row.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap();
+        assert_eq!(errors, [path_text(&broken).unwrap()]);
+        assert_eq!(db.query_row("SELECT count(*) FROM conversion_failures WHERE source != ?", [path_text(&broken).unwrap()], |row| row.get::<_, i64>(0)).unwrap(), 0);
+        drop(db);
+        for name in ["._托管设备.xlsx", "._扫描.pdf", "~$托管设备.xlsx", "._正文.md"] {
+            let path = root.join(name);
+            store.update_paths(root.to_str().unwrap(), &[path.clone()], |_| {}).unwrap();
+            assert_eq!(fs::read(path).unwrap(), header);
+        }
     }
     #[test]
     fn search_exclude_paths_filter_before_candidate_limit() {

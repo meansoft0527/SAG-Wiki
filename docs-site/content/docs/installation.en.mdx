@@ -17,6 +17,41 @@ After launching the app, open **Settings → General** to select Simplified Chin
 
 [Open the latest stable release for installers and release notes](https://github.com/Zleap-AI/SAG-Wiki/releases/latest)
 
+## UnionTech UOS 20 x64 desktop
+
+The confirmed target is **UOS Desktop 20 Pro, x86_64 / amd64, kernel 4.19, with glibc 2.28**. Flatpak is not installed and the currently configured package-source index provides no installation candidate. **There is currently no desktop installer built and physically accepted for this computer.**
+
+The previous Flatpak experiment is no longer the delivery route for this target; its automatic publication step has been removed. Further ARM64 checks or Flatpak installation attempts against the current sources are unnecessary. A missing installation candidate describes the configured sources or index, not every UOS repository.
+
+A native DEB compatibility approach without Flatpak is being implemented. It retains Tauri 2 and isolates GTK, WebKitGTK and glibc 2.36 under `/usr/lib/sag-wiki`, with private interpreters and library search paths for the desktop, CLI, QPDF and child processes. It does not replace system glibc or add another distribution’s repositories. Actual builds and tests are still in progress; this is not yet a verified installation method. Kernel 4.19 and physical UOS desktop acceptance remain pending.
+
+Do not replace system glibc, substitute WebKitGTK 4.0 for 4.1, or mix distribution repositories. Download links will refer only to actual published installers. The [project releases page](https://github.com/Zleap-AI/SAG-Wiki/releases) lists existing releases; Windows, macOS and Linux ARM64 installers are not compatible packages for this target.
+
+## Linux ARM64 desktop (other systems)
+
+The repository provides a Linux ARM64 DEB build workflow. A download appears above only when the latest stable release actually includes `SAG-Wiki-VERSION-Linux-arm64.deb`. The baseline is **Debian 12 ARM64, glibc 2.36 and WebKitGTK 4.1**; this does not establish device acceptance on every UOS version.
+
+Check the target computer's exact OS version and runtime libraries first:
+
+```sh
+cat /etc/os-release
+uname -m
+dpkg --print-architecture
+getconf GNU_LIBC_VERSION
+dpkg-query -W libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 libxdo3 xdg-utils
+```
+
+The OS package architecture must be `arm64` (`uname -m` usually reports `aarch64`). Run the published `check-linux-arm64.sh` attachment with `sh check-linux-arm64.sh` for a read-only prerequisite check. Passing it does not replace testing the UI, input method, file dialogs, tray and knowledge base on the target UOS device. WebKitGTK 4.0 cannot replace 4.1. Check the official UOS repositories for missing libraries; do not manually replace system glibc or mix distribution repositories.
+
+Download the published attachments, verify them in the download directory, then install (replace `VERSION` with the actual version):
+
+```sh
+sha256sum -c SHA256SUMS-linux-arm64.txt
+sudo apt install ./SAG-Wiki-VERSION-Linux-arm64.deb
+```
+
+Download the DEB, prerequisite script and build metadata together; the checksum file covers all three. Launch **SAG Wiki** from the application menu or run `sag-desktop` as a normal user. Upgrade Linux DEB installations by installing a newer DEB; Linux in-app updater packages are not currently provided. The ARM64 desktop package does not include the Windows-specific BGE / Docling offline runtime. Install matching Linux ARM64 conversion components in Docling settings when needed.
+
 ## CLI only
 
 Node.js 18 or later is required. The standalone CLI supports Apple Silicon Macs, Intel Macs (starting with `0.3.11`), Windows x64, and Linux ARM64/x86_64 (Ubuntu 24.04 and Debian 12). No Rust toolchain or source build is needed.

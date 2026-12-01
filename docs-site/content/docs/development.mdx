@@ -30,6 +30,43 @@ npm run dev
 
 前端服务器不能替代 Tauri 的本地文件与检索接口。验证完整桌面流程时使用 Tauri 开发入口。
 
+## UOS 20 x64 兼容性构建状态
+
+已确认目标为 UOS 20 专业版、amd64、内核 4.19、glibc 2.28，Flatpak 未安装且当前源索引无安装候选。现有 Tauri 2 原生包的 WebKitGTK 4.1 依赖尚不能在该目标上满足；原 Flatpak 原型不再作为本机交付方案。
+
+`packaging/uos20-native/target.json` 记录目标要求。新增 `packaging/uos20-native/Dockerfile`、`build.sh` 与 `scripts/package-uos20-native.py`，在独立 amd64 Linux 源码副本中构建，避免覆盖本机已有 CLI、QPDF 和资源。构建入口为 `npm run package:uos20:native`；Docker 用法见仓库中的 `packaging/uos20-native/README.md`。
+
+该 DEB 使用 `/usr/lib/sag-wiki` 私有运行库，不替换宿主 glibc。ELF 解释器和 RPATH 指向私有库；WebKit 内置的子进程、bubblewrap 和 D-Bus 代理路径同步重定位，保留沙箱。此方案尚在实际构建与验证中，不能据此宣称 UOS 实机兼容。
+
+```sh
+python3 scripts/verify-uos20-private-runtime.py /path/to/extracted-package
+```
+
+该检查验证 x64 ELF、私有解释器、RPATH 及直接依赖是否齐全。原有 `verify-uos20-native-abi.py` 仍用于直接依赖宿主 glibc 2.28 的包，不适用于携带较新私有 glibc 的格式。两个检查均不能代替 glibc 2.28 用户空间的实际安装、桌面及后台服务测试，或内核 4.19 的 UOS 实机验收。
+
+Flatpak 源码仅保留为实验参考，命令改为 `npm run package:uos20:flatpak:experimental`。工作流 **Experimental Flatpak x64 build** 只保留构建和 CI 附件，不再创建 GitHub Release。它仍要求构建、运行环境具备 Flatpak，不能作为已确认 UOS 目标的安装方法。平台状态见[下载安装](/zh/docs/installation#统信-uos-20-x64-桌面端)。
+
+## Linux ARM64 桌面包与发布
+
+在原生 ARM64 的 Debian 12 环境中安装 Rust、Node.js、`libwebkit2gtk-4.1-dev`、`libayatana-appindicator3-dev`、`libxdo-dev`、`libssl-dev`、`librsvg2-dev`、`build-essential`、`pkg-config`、`patchelf`、`unzip`、`python3` 和 `xdg-utils`，然后运行：
+
+```sh
+npm ci
+npm run package:linux:arm64
+```
+
+输出位于 `release-artifacts/linux-arm64/`，包括 DEB、只读系统检测脚本、源码和打包工具提交信息，以及 SHA256 校验文件。脚本拒绝在 macOS 或 x86_64 主机上冒充 ARM64 构建，并验证包内桌面程序、CLI、QPDF 和共享库的架构、glibc 要求与动态依赖。Linux 配置只生成 DEB，其他平台使用原有配置。
+
+GitHub Actions 的 **Linux ARM64 desktop release** 接受已发布的正式版标签 `vX.Y.Z`。工作流从该不可变标签检出产品源码，从触发工作流的 `main` 提交取得 Linux 打包文件；两项提交均记录到元数据。原生测试通过后，在干净的 Debian 12 ARM64 容器内安装实际 DEB，以普通用户检查桌面窗口、托管服务和 HTTP API，再上传附件到原正式版。不会覆盖同名附件，也不改动 Windows、macOS 或更新清单。
+
+例如，工作流进入远程仓库后可运行以下命令；`版本` 必须替换成已发布的标签：
+
+```sh
+gh workflow run desktop-linux-arm64.yml --ref main -f tag=v版本
+```
+
+Debian 上的自动检查不能替代其他发行版实机验收。此 ARM64 DEB 不适用于已确认的 UOS 20 x64 电脑；系统要求见[下载安装](/zh/docs/installation#linux-arm64-桌面端其他系统)。
+
 ## 构建 CLI
 
 ```sh

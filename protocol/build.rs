@@ -41,6 +41,7 @@ fn main() {
         "core/build.rs",
         "cli/src",
         "cli/skills",
+        "packaging/flatpak",
         "src-tauri/src",
         "src-tauri/build.rs",
         "src-tauri/build-resource-config.rs",

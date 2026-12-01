@@ -86,6 +86,7 @@ export function ReleaseDownloads({language}: {language: keyof typeof copy}) {
         <tr><td>macOS</td><td>Apple Silicon</td><td><a href={downloads.macos.url}>{labels.dmg}</a></td><td>{downloads.macos.size}</td></tr>
         {downloads.macosIntel && <tr><td>macOS</td><td>Intel (x86_64)</td><td><a href={downloads.macosIntel.url}>{labels.dmg}</a></td><td>{downloads.macosIntel.size}</td></tr>}
         <tr><td>Windows</td><td>x64</td><td><a href={downloads.windows.url}>{labels.installer}</a></td><td>{downloads.windows.size}</td></tr>
+        {downloads.linuxArm64 && <tr><td>Linux (DEB)</td><td>ARM64</td><td><a href={downloads.linuxArm64.url}>{labels.installer}</a></td><td>{downloads.linuxArm64.size}</td></tr>}
       </tbody>
     </table>
   </>;

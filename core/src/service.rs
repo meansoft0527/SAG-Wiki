@@ -390,6 +390,10 @@ fn get_settings(state: &Arc<Service>) -> CommandResult<Settings> {
         Ok(present) => s.mineru.has_key = present,
         Err(e) => { s.mineru.has_key = false; errors.push(format!("mineru: {e}")); }
     }
+    if crate::bundled_decision::selected(&s.jev) {
+        s.jev.has_key = (s.answer.auth_mode == ModelAuthMode::None || s.answer.has_key)
+            && crate::bundled_decision::available();
+    }
     s.credential_error = if errors.is_empty() {
         None
     } else {
@@ -429,7 +433,7 @@ fn save_settings(
         ("answer", &old.answer, &settings.answer, &answer_key),
         ("jev", &old.jev, &settings.jev, &jev_key),
     ] {
-        if kind == "jev" && next.auth_mode == ModelAuthMode::None { continue; }
+        if kind == "jev" && (next.auth_mode == ModelAuthMode::None || crate::bundled_decision::selected(next)) { continue; }
         models::check_key_provider(
             previous,
             next,
@@ -995,7 +999,7 @@ async fn execute_query(
             emit(app, "history-changed", ());
             Ok(retrieval::SearchOutput { results, trace })
         } else {
-            let jev_key = models::jev_secret(&state.data_dir, &settings.jev)?;
+            let (decision, jev_key) = crate::bundled_decision::resolve(&state.data_dir, &settings, cancel).await?;
             retrieval::search(
                 &state.store,
                 &q.question,
@@ -1004,12 +1008,13 @@ async fn execute_query(
                 cancel,
                 |candidates, evidence| {
                     let key = &jev_key;
+                    let decision = &decision;
                     let settings = &settings;
                     let http = &http;
                     async move {
-                        models::score_with_runtime(
+                        models::score_for_retrieval(
                             http,
-                            &settings.jev,
+                            decision,
                             key,
                             &q.question,
                             candidates,

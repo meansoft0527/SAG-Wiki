@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "targets": ["deb"],
+    "category": "Productivity",
+    "shortDescription": "Local knowledge base and document search",
+    "linux": {
+      "deb": {
+        "depends": [
+          "libc6 (>= 2.36)",
+          "libgtk-3-0",
+          "libwebkit2gtk-4.1-0",
+          "libayatana-appindicator3-1",
+          "libxdo3",
+          "xdg-utils"
+        ],
+        "recommends": ["fonts-noto-cjk"],
+        "section": "utils"
+      }
+    }
+  }
+}

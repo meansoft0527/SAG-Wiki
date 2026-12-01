@@ -1,8 +1,8 @@
 use crate::{sag_mcp::SagTools, types::{McpCredentials, McpServer, McpToolInfo}};
 use anyhow::{bail, Context, Result};
 use rmcp::{
-    model::CallToolRequestParams,
-    service::RunningService,
+    model::{CallToolRequest, CallToolRequestParams, ClientRequest, ServerResult},
+    service::{PeerRequestOptions, RunningService},
     transport::{
         streamable_http_client::StreamableHttpClientTransportConfig, StreamableHttpClientTransport,
         TokioChildProcess,
@@ -87,6 +87,13 @@ async fn connect(
     }
 }
 impl McpSession {
+    fn tool_timeout(&self, tool: &ExternalTool) -> Duration {
+        // One search includes cold model startup and multiple scoring requests.
+        // The model/network timeout is a per-request limit, not this aggregate.
+        Duration::from_secs(if tool.builtin && tool.name == "search" {
+            self.timeout.max(900)
+        } else { self.timeout })
+    }
     pub async fn open(
         servers: Vec<(McpServer, McpCredentials)>,
         http: &reqwest::Client,
@@ -168,6 +175,30 @@ impl McpSession {
             .context("MCP 工具参数必须是 JSON 对象")?
             .clone();
         let request = CallToolRequestParams::new(tool.name.clone()).with_arguments(arguments);
+        if tool.builtin {
+            let mut handle = self.clients[tool.client_index].send_cancellable_request(
+                ClientRequest::CallToolRequest(CallToolRequest::new(request)), PeerRequestOptions::no_options(),
+            ).await?;
+            let timeout = self.tool_timeout(tool);
+            let result = tokio::select! {
+                _ = cancel.cancelled() => None,
+                result = tokio::time::timeout(timeout, &mut handle.rx) => Some(result),
+            };
+            let response = match result {
+                Some(Ok(response)) => response??,
+                result => {
+                    let stopped = result.is_none();
+                    let _ = tokio::time::timeout(Duration::from_secs(1),
+                        handle.cancel(Some(if stopped { "user stopped" } else { "tool timeout" }.into()))).await;
+                    if stopped { bail!("已停止") }
+                    bail!("内置 SAG / {} 超过 {} 秒总时间限制；已停止本次工具请求", tool.name, timeout.as_secs())
+                }
+            };
+            return match response {
+                ServerResult::CallToolResult(result) => Ok(serde_json::to_value(result)?),
+                _ => bail!("内置 SAG 工具返回了无效响应"),
+            };
+        }
         let result = tokio::select! {
             _=cancel.cancelled()=>bail!("已停止"),
             result=tokio::time::timeout(Duration::from_secs(self.timeout),self.clients[tool.client_index].call_tool(request))=>result.context("MCP 工具调用超时")??,
@@ -197,6 +228,69 @@ pub async fn test(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    struct SlowBuiltin(std::sync::Arc<std::sync::atomic::AtomicBool>);
+    impl rmcp::ServerHandler for SlowBuiltin {
+        fn get_info(&self) -> rmcp::model::ServerConfig {
+            let mut info = rmcp::model::ServerConfig::default();
+            info.capabilities = rmcp::model::ServerCapabilities::builder().enable_tools().build();
+            info
+        }
+        async fn call_tool(&self, request: CallToolRequestParams, context: rmcp::service::RequestContext<RoleServer>)
+            -> std::result::Result<rmcp::model::CallToolResponse, rmcp::ErrorData> {
+            struct Retired(std::sync::Arc<std::sync::atomic::AtomicBool>);
+            impl Drop for Retired { fn drop(&mut self) { self.0.store(true, std::sync::atomic::Ordering::SeqCst); } }
+            let _retired = Retired(self.0.clone());
+            let delay = match request.name.as_ref() { "search" => 1250, "read" => 10000, _ => 0 };
+            tokio::select! {
+                _ = context.ct.cancelled() => return Ok(rmcp::model::CallToolResult::error(vec![rmcp::model::ContentBlock::text("cancelled")]).into()),
+                _ = tokio::time::sleep(Duration::from_millis(delay)) => {},
+            }
+            Ok(rmcp::model::CallToolResult::success(vec![rmcp::model::ContentBlock::text("finished")]).into())
+        }
+    }
+    async fn fake_builtin(timeout: u64) -> (McpSession, RunningService<RoleServer, SlowBuiltin>, std::sync::Arc<std::sync::atomic::AtomicBool>) {
+        let retired = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (server_io, client_io) = tokio::io::duplex(65536);
+        let (server, client) = tokio::join!(SlowBuiltin(retired.clone()).serve(server_io), ().serve(client_io));
+        let mut session = McpSession::open(vec![], &reqwest::Client::new(), timeout, &CancellationToken::new(), &Default::default()).await.unwrap();
+        session.clients.push(client.unwrap());
+        for name in ["search", "read", "calculate"] {
+            session.routes.insert(format!("sag2_{name}"), ExternalTool { server_name:"SAG".into(), name:name.into(), require_confirmation:false, builtin:true, client_index:0 });
+        }
+        (session, server.unwrap(), retired)
+    }
+    #[tokio::test]
+    async fn builtin_search_outlives_per_request_deadline() {
+        let (session, _server, _) = fake_builtin(1).await;
+        let start = std::time::Instant::now();
+        let result = session.call("sag2_search", json!({}), &CancellationToken::new()).await.unwrap();
+        assert!(start.elapsed() >= Duration::from_secs(1));
+        assert_eq!(result["content"][0]["text"], "finished");
+        assert_eq!(session.tool_timeout(session.tool("sag2_search").unwrap()), Duration::from_secs(900));
+        assert_eq!(session.tool_timeout(session.tool("sag2_read").unwrap()), Duration::from_secs(1));
+    }
+    #[tokio::test]
+    async fn builtin_timeout_retires_only_its_request() {
+        let (session, _server, retired) = fake_builtin(1).await;
+        let cancel = CancellationToken::new();
+        let error = session.call("sag2_read", json!({}), &cancel).await.unwrap_err();
+        assert!(error.to_string().contains("1 秒总时间限制"));
+        tokio::time::timeout(Duration::from_secs(1), async {
+            while !retired.load(std::sync::atomic::Ordering::SeqCst) { tokio::time::sleep(Duration::from_millis(10)).await; }
+        }).await.unwrap();
+        assert!(!cancel.is_cancelled());
+        assert!(session.call("sag2_calculate", json!({}), &cancel).await.is_ok());
+    }
+    #[tokio::test]
+    async fn builtin_search_remains_immediately_cancellable() {
+        let (session, _server, _) = fake_builtin(1).await;
+        let cancel = CancellationToken::new();
+        let signal = cancel.clone();
+        tokio::spawn(async move { tokio::time::sleep(Duration::from_millis(50)).await; signal.cancel(); });
+        let start = std::time::Instant::now();
+        assert!(session.call("sag2_search", json!({}), &cancel).await.unwrap_err().to_string().contains("已停止"));
+        assert!(start.elapsed() < Duration::from_secs(1));
+    }
     pub fn python_command() -> &'static str {
         if cfg!(windows) { "python" } else { "python3" }
     }

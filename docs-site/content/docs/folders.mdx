@@ -94,6 +94,8 @@ sag add --types md,txt,html,py,js,ts,tsx,json,yaml
 
 入口：**设置 → 文件设置**。全局设置用于没有单独配置的文件夹。文件类型、排除目录或切分设置改变后，先保存；再根据状态确认索引完成。
 
+文件扫描自动跳过以 `._` 开头的 macOS AppleDouble 附属元数据文件和以 `~$` 开头的 Office 所有者／锁文件，不将它们作为同后缀的业务文档交给解析器。完整重新扫描会清除这些文件旧的当前失败状态，历史任务记录仍保留，源文件不会被删除。普通点文件仍按原规则处理；正常命名的损坏工作簿、加密或不受支持文件仍会报告真实解析错误。看到 `._设备.xlsx` 的 `not a readable workbook container` 时，应核对同目录的 `设备.xlsx` 正文文件，不能仅凭后缀把附属文件当作 Excel。
+
 ### 索引文件类型
 
 | 选项 | 包含内容 | 默认状态 |
@@ -169,6 +171,18 @@ Windows 安装验收若提示无法读取 `additional.dat` 或 `tm_config.json`�
 ![文件解析格式和 Docling 安装入口](/images/product-docling-formats-cn.png)
 
 ### 手动导入离线文档组件
+
+**完全断网或专网部署**：扫描 PDF 的 OCR 组件与 BGE 检索模型是两套独立组件。安装了带 BGE 的桌面包，不代表已经具备扫描件识别能力。若安装提示无法解析资源站域名，专网内反复点击在线重试无法补齐组件；请在联网电脑取得与应用兼容的 Windows x64 完整文档组件，将解压后的目录转入专网，再按下述步骤导入。普通 Word、Excel 和带文字层的 PDF 仍可使用内置解析器。
+
+源码打包可使用 `node scripts/prepare-windows-intranet.mjs --runtime BGE运行目录 --docling-component 完整文档组件目录 --output .cache/windows-intranet.json` 生成 Windows Tauri 覆盖配置。脚本检查固定版本的 BGE 运行环境、文档组件的平台、版本及清单哈希；缺件或校验失败时不生成配置。BGE 运行环境可通过 `scripts/prepare-windows-bge-runtime.py` 用已校验的 NumPy 2.3.5 Windows wheel 准备。加 `--diagnostic-exe` 可附带已编译的 Windows 独立诊断工具。将生成的配置与 `npm run package:windows -- --config .cache/windows-intranet.json` 配合使用。生成配置不会下载依赖；打包环境还须提前准备离线 WebView2 安装程序。交付前仍须在 Windows 上运行 BGE 自检，并在应用中安装文档组件、用扫描 PDF 验证 OCR。
+
+默认将大型 OCR 组件作为安装程序的伴随目录分发，避免超过 NSIS 单个 EXE 的容量限制。完整离线安装套装须**整体解压**：安装 EXE 与 `components/docling-documents/` 保持相邻。安装程序会离线复制该组件；应用内点击 **安装** 后再校验和试跑。不要只复制 EXE。复制未成功时，也可直接在应用内导入套装中的组件目录。源码打包可通过 `--component-mode bundled` 显式把组件放入 EXE，但须自行确保安装程序容量可接受。可用 `--webview-installer` 指定提前准备的 Microsoft WebView2 x64 完整离线安装程序；生成的私有安装钩子先检查已安装运行时，缺少时再执行本地安装文件，构建与安装均无需在线查询 WebView2 下载地址。
+
+Windows CPU 兼容修复版 v3 的文档运行器在导入 Docling 前关闭 PyTorch MKLDNN 和融合注意力，使用 CPU、数学注意力与单线程计算；这项修复位于应用运行器，不要求再换一份 OCR 模型包。相同策略适用于安装探测、一次性转换和 PDF 常驻工作进程。安装验收先检查实际卷积，再转换**不含文本层的扫描 PDF**和独立图片，必须识别出合成样本文字才激活组件。若旧日志在布局模型中报 `could not create a primitive`，安装同版修复应用，再在配置 Docling 中安装或重新导入完整组件。只更新 BGE 诊断工具不会更新文档运行器。
+
+文档组件修订版 `2.140.0-documents.2` 与原版保持相同 Docling 系列，将 NumPy 固定为 2.3.5，并重新生成依赖与文件校验清单；原版 `2.140.0-documents.1` 保持不变。修订版仍须在目标 Windows 环境完成断网 OCR 验收，完整性校验通过不等同于已验证目标机器的推理能力。
+
+新构建的应用若附带 `components/docling-documents/manifest.json`，点击 **安装** 时优先从该完整组件校验、复制并试跑，整个过程无需访问资源站；已有的可用组件保留。组件不会在文件扫描时自动安装。验收通过后，重新索引此前失败的文件夹。
 
 点击弹窗底部的 **导入离线组件**，选择解压后包含 `manifest.json` 的完整组件目录。软件校验平台、组件版本和文件完整性，并执行样例转换。如果从格式选择开始安装，安装后再点击 **应用所选格式**。若之前已有文件解析失败，安装后重新索引对应文件夹。
 

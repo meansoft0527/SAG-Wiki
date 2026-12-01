@@ -1,5 +1,7 @@
 pub mod wire;
 pub mod share;
+#[cfg(test)]
+mod flatpak_tests;
 use anyhow::{bail, Context, Result};
 use sag_protocol::*;
 use std::{
@@ -69,6 +71,9 @@ impl Client {
         }))
     }
     pub async fn connect(data: &Path) -> Result<Option<Self>> {
+        Self::connect_with_pid_check(data, !desktop_runtime::is_flatpak()).await
+    }
+    async fn connect_with_pid_check(data: &Path, check_pid: bool) -> Result<Option<Self>> {
         let record = data.join("sag-service.json");
         let bytes = match std::fs::read(&record) {
             Ok(bytes) => bytes,
@@ -76,7 +81,11 @@ impl Client {
             Err(error) => return Err(error.into()),
         };
         let endpoint: Endpoint = serde_json::from_slice(&bytes).context("SAG 服务连接记录无效")?;
-        if !process_alive(endpoint.pid) {
+        // Flatpak launches can have different PID namespaces while sharing the
+        // same authenticated loopback service. A foreign PID must not cause us
+        // to delete a live service record. The token and Welcome identity below
+        // remain mandatory in either environment.
+        if endpoint.pid == 0 || (check_pid && !process_alive(endpoint.pid)) {
             // The service crashed or was killed before it could remove its record.
             // Treat the record as absent so a fresh service can be started.
             let _ = std::fs::remove_file(&record);
@@ -99,7 +108,7 @@ impl Client {
             Ok(Err(error)) if error.kind() == std::io::ErrorKind::ConnectionRefused => {
                 return Ok(None)
             }
-            Ok(Err(_)) | Err(_) if !process_alive(endpoint.pid) => {
+            Ok(Err(_)) | Err(_) if check_pid && !process_alive(endpoint.pid) => {
                 let _ = std::fs::remove_file(&record);
                 return Ok(None);
             }

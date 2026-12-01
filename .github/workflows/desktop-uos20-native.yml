@@ -1,0 +1,67 @@
+name: UOS 20 native amd64 compatibility
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex/uos20-x64-private-runtime]
+    paths:
+      - '.github/workflows/desktop-uos20-native.yml'
+      - 'packaging/uos20-native/**'
+      - 'scripts/*uos20*'
+      - 'scripts/stage_uos20_resources.py'
+      - 'package*.json'
+      - 'src-tauri/**'
+      - 'cli/**'
+      - 'core/**'
+      - 'client/**'
+      - 'protocol/**'
+      - 'src/**'
+permissions:
+  contents: read
+concurrency:
+  group: uos20-native-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  package:
+    if: github.repository == 'meansoft0527/SAG-Wiki'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build isolated amd64 toolchain and glibc 2.28 test userspace
+        run: |
+          docker build --platform linux/amd64 -t sag-uos20-native-builder -f packaging/uos20-native/Dockerfile packaging/uos20-native
+          docker build --platform linux/amd64 -t sag-uos20-native-test -f packaging/uos20-native/Dockerfile.test packaging/uos20-native
+      - name: Build real desktop, CLI, QPDF and private-runtime DEB
+        run: |
+          docker run --platform linux/amd64 --name sag-uos20-build \
+            -e SAG_UOS20_ISOLATED_BUILD=1 \
+            -v "$PWD:/work" \
+            -v sag-uos20-cargo:/cargo/registry -v sag-uos20-target:/target \
+            sag-uos20-native-builder
+      - name: Install and smoke test on glibc 2.28 without system WebKitGTK 4.1
+        run: |
+          # These outer-container options permit nested user/mount namespaces.
+          # The application still uses WebKit's own bubblewrap/seccomp sandbox.
+          docker run --platform linux/amd64 --name sag-uos20-test \
+            --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
+            -v "$PWD/release-artifacts/uos20-native:/artifacts:ro" \
+            sag-uos20-native-test
+          docker cp sag-uos20-test:/tmp/uos20-desktop-smoke.png release-artifacts/uos20-native/
+          cp scripts/check-uos20-native.sh release-artifacts/uos20-native/
+          cp release-artifacts/uos20-native/native-root/usr/lib/sag-wiki/build.json release-artifacts/uos20-native/
+          cp release-artifacts/uos20-native/native-root/usr/lib/sag-wiki/runtime-packages.txt release-artifacts/uos20-native/
+          cd release-artifacts/uos20-native
+          sha256sum *.deb build.json runtime-packages.txt check-uos20-native.sh uos20-desktop-smoke.png > SHA256SUMS-uos20-native.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: SAG-Wiki-UOS20-amd64-native
+          path: |
+            release-artifacts/uos20-native/*.deb
+            release-artifacts/uos20-native/*.sha256
+            release-artifacts/uos20-native/*.txt
+            release-artifacts/uos20-native/*.json
+            release-artifacts/uos20-native/*.sh
+            release-artifacts/uos20-native/*.png
+          if-no-files-found: error

@@ -1,4 +1,5 @@
 {
+  "填写 DeepSeek 接口地址和密钥，保存后可使用内置 BGE 检索。问答时，选中的证据会发送至你配置的服务。": "Introduce la URL y la clave de DeepSeek para usar la búsqueda BGE integrada. Al responder a una pregunta, las pruebas seleccionadas se envían al servicio que has configurado.",
   "waiting_local": "Esperando el análisis local",
   "running_local": "Analizando en local",
   "starting": "Iniciando",

@@ -7,6 +7,19 @@ use std::{
 };
 
 pub const BINARY_NAME: &str = if cfg!(windows) { "sag.exe" } else { "sag" };
+const FLATPAK_LAUNCHER: &[u8] = include_bytes!("../../packaging/flatpak/sag-host-cli.sh");
+
+fn installation_bytes(source: &Path) -> Result<Vec<u8>> {
+    installation_bytes_for(source, sag_protocol::desktop_runtime::is_flatpak())
+}
+
+fn installation_bytes_for(source: &Path, flatpak: bool) -> Result<Vec<u8>> {
+    if flatpak {
+        Ok(FLATPAK_LAUNCHER.to_vec())
+    } else {
+        fs::read(source).context("未找到 sag 二进制文件，请重新下载安装包")
+    }
+}
 pub const HARNESS_NAMES: [&str; 3] = ["claude-code", "codex", "opencode"];
 pub const SKILL: &str = include_str!("../skills/sag/SKILL.md");
 const SKILL_FILES: &[(&str, &str)] = &[
@@ -342,7 +355,7 @@ fn install_binary(
         if target.try_exists()? {
             check_installation(&target, backup_modified)?;
         }
-        Some(fs::read(source).context("未找到 sag 二进制文件，请重新下载安装包")?)
+        Some(installation_bytes(source)?)
     };
     // Finish terminal setup before changing the binary or its recorded location.
     terminal_path::configure(home, data, target.parent().unwrap(), false)?;
@@ -363,7 +376,9 @@ fn install_binary(
     }
     let helper = source.parent().unwrap().join("qpdf");
     let installed_helper = target.parent().unwrap().join("qpdf");
-    if helper.is_dir() && helper != installed_helper { install_helper(&helper, &installed_helper)?; }
+    if !sag_protocol::desktop_runtime::is_flatpak() && helper.is_dir() && helper != installed_helper {
+        install_helper(&helper, &installed_helper)?;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -428,7 +443,7 @@ pub fn bootstrap(home: &Path, source: &Path) -> Result<()> {
             }
             _ => false,
         };
-    let update_binary = installed && fs::read(source)? != fs::read(previous)?;
+    let update_binary = installed && installation_bytes(source)? != fs::read(previous)?;
     if backup_modified
         || !record.try_exists()?
         || update_binary
@@ -446,6 +461,19 @@ pub fn bootstrap(home: &Path, source: &Path) -> Result<()> {
 #[cfg(test)]
 mod export_tests {
     use super::*;
+
+    #[test]
+    fn flatpak_installs_a_host_launcher_instead_of_an_incompatible_elf() {
+        let source = tempfile::NamedTempFile::new().unwrap();
+        fs::write(source.path(), b"\x7fELF-runtime-only").unwrap();
+        let bytes = installation_bytes_for(source.path(), true).unwrap();
+        assert!(bytes.starts_with(b"#!/bin/sh\n"));
+        let script = String::from_utf8(bytes).unwrap();
+        assert!(script.contains("flatpak run --user --command=sag-cli"));
+        assert!(script.contains("com.sag.desktop \"$@\""));
+        assert!(!script.contains("/app/"));
+        assert_eq!(installation_bytes_for(source.path(), false).unwrap(), b"\x7fELF-runtime-only");
+    }
 
     #[test]
     fn export_skill_includes_every_bundled_file_without_installation_receipts() {

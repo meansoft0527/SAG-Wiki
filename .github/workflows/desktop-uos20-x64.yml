@@ -1,0 +1,67 @@
+name: Experimental Flatpak x64 build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-uos20-x64
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.repository == 'Zleap-AI/SAG-Wiki' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CARGO_BUILD_JOBS: '2'
+      RUST_TEST_THREADS: '2'
+      CARGO_TARGET_DIR: ${{ github.workspace }}/.cache/uos20-target
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.13.0'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: '1.98.1'
+          targets: x86_64-unknown-linux-gnu
+      - name: Install build and Flatpak test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libxdo-dev librsvg2-dev patchelf file unzip python3 flatpak flatpak-builder xvfb xauth dbus-x11 xdotool
+          # Ubuntu hosted-runner policy otherwise blocks Flatpak's own sandbox.
+          if sysctl kernel.apparmor_restrict_unprivileged_userns >/dev/null 2>&1; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+          npm ci
+      - name: Test shared service isolation and CLI installation
+        run: |
+          cargo test --locked --manifest-path client/Cargo.toml
+          cargo test --locked --manifest-path cli/Cargo.toml --test bootstrap --test install
+          xvfb-run -a dbus-run-session -- cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+          python3 -m unittest discover -s tests -p uos20_flatpak_test.py
+      - name: Build the application, runtime and complete offline package
+        run: dbus-run-session -- npm run package:uos20:flatpak:experimental
+      - name: Test the actual desktop and share its backend across Flatpak launches
+        run: xvfb-run -a dbus-run-session -- python3 scripts/smoke-uos20-flatpak.py
+      - name: Reinstall from the exported offline kit with networking disabled
+        run: |
+          sudo useradd --create-home sag-offline-test
+          offline_runtime="/run/user/$(id -u sag-offline-test)"
+          sudo install -d -m 700 -o sag-offline-test -g sag-offline-test "$offline_runtime"
+          sudo cp -a release-artifacts/uos20-x64/SAG-Wiki-*-Offline /var/tmp/sag-uos20-offline
+          sudo chown -R sag-offline-test:sag-offline-test /var/tmp/sag-uos20-offline
+          sudo unshare --net runuser -u sag-offline-test -- env XDG_RUNTIME_DIR="$offline_runtime" dbus-run-session -- sh /var/tmp/sag-uos20-offline/install-uos20-x64.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: experimental-flatpak-x64
+          path: |
+            release-artifacts/uos20-x64/*.tar.gz
+            release-artifacts/uos20-x64/*.sha256
+          if-no-files-found: error

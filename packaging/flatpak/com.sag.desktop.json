@@ -1,0 +1,28 @@
+{
+  "app-id": "com.sag.desktop",
+  "runtime": "org.gnome.Platform",
+  "runtime-version": "51",
+  "sdk": "org.gnome.Sdk",
+  "command": "sag-desktop",
+  "branch": "uos20-x64",
+  "finish-args": [
+    "--share=ipc",
+    "--share=network",
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--device=dri",
+    "--filesystem=home",
+    "--filesystem=/media",
+    "--filesystem=/mnt",
+    "--filesystem=/run/media",
+    "--talk-name=org.kde.StatusNotifierWatcher",
+    "--filesystem=xdg-run/tray-icon:create"
+  ],
+  "modules": [{
+    "name": "sag-wiki",
+    "only-arches": ["x86_64"],
+    "buildsystem": "simple",
+    "build-commands": ["cp -a payload/. /app/"],
+    "sources": [{"type": "dir", "path": "payload", "dest": "payload"}]
+  }]
+}

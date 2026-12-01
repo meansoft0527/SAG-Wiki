@@ -136,6 +136,9 @@ pub async fn check_app_update(
     app: tauri::AppHandle,
     config: UpdateSettings,
 ) -> Result<UpdateInfo, String> {
+    if sag_protocol::desktop_runtime::is_flatpak() {
+        return Err("Flatpak 版本请关闭应用后，使用新版 Flatpak 安装包更新".into());
+    }
     check(
         config,
         &app.package_info().version.to_string(),
@@ -215,6 +218,9 @@ pub async fn download_app_update(
     version: String,
     on_progress: Channel<DownloadProgress>,
 ) -> Result<(), String> {
+    if sag_protocol::desktop_runtime::is_flatpak() {
+        return Err("Flatpak 版本请使用新版 Flatpak 安装包更新".into());
+    }
     {
         let mut state = session.0.lock().unwrap();
         if state.busy {
@@ -262,6 +268,9 @@ pub async fn install_app_update(
     session: State<'_, UpdateSession>,
     version: String,
 ) -> Result<(), String> {
+    if sag_protocol::desktop_runtime::is_flatpak() {
+        return Err("Flatpak 版本请使用新版 Flatpak 安装包更新".into());
+    }
     // Installing from cargo run would replace a development build, not the installed application.
     if cfg!(debug_assertions) {
         return Err("请在安装版中执行更新".into());

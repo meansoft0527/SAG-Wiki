@@ -1,0 +1,9 @@
+[package]
+name = "sag-bge-diagnostics"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[profile.release]
+panic = "abort"
+strip = "symbols"

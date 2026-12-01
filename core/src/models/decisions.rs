@@ -10,6 +10,14 @@ pub(super) fn official_origin(url: &Url) -> bool {
     url.scheme() == "https" && url.host_str() == Some("api.openai.com") && url.port().is_none()
 }
 
+fn loopback_origin(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https") &&
+        url.host_str().is_some_and(|host| {
+            host.trim_matches(['[', ']']).parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+        })
+}
+
 pub(super) struct Endpoint {
     url: String,
     openai: bool,
@@ -43,13 +51,20 @@ impl Endpoint {
             cancel,
         )
         .await?;
-        let data = tokio::select! {
+        let followups_allowed = Url::parse(&self.url).is_ok_and(|url| loopback_origin(&url))
+            && loopback_origin(response.url());
+        let mut data: Value = tokio::select! {
             _ = cancel.cancelled() => return Err(cancelled()),
             data = response.json() => data?,
         };
         if self.openai {
             systemone_response(data, systemone)
         } else {
+            if !followups_allowed {
+                if let Some(object) = data.as_object_mut() {
+                    object.remove("sag_followup_queries");
+                }
+            }
             Ok(data)
         }
     }
@@ -124,6 +139,19 @@ fn systemone_response(data: Value, request: &Value) -> Result<Value> {
 mod tests {
     use super::*;
     use crate::models::{jev_batches, score_batch, tests::candidate};
+
+    #[test]
+    fn followup_origins_require_a_loopback_ip() {
+        for (value, allowed) in [
+            ("http://127.0.0.1:18769/v1/systemone", true),
+            ("http://[::1]/systemone", true),
+            ("http://localhost/systemone", false),
+            ("http://192.168.0.1/systemone", false),
+            ("https://127.0.0.1.example.com/systemone", false),
+        ] {
+            assert_eq!(loopback_origin(&Url::parse(value).unwrap()), allowed);
+        }
+    }
 
     #[test]
     fn only_official_decisions_uses_openai_wire_format() {
@@ -245,6 +273,7 @@ mod tests {
         server.await.unwrap();
         assert_eq!(
             scored
+                .candidates
                 .iter()
                 .map(|c| (c.id, c.score, c.content.as_str()))
                 .collect::<Vec<_>>(),

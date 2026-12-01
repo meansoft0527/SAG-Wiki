@@ -33,6 +33,9 @@ os.environ["HF_HUB_OFFLINE"] = "1"
 os.environ["TRANSFORMERS_OFFLINE"] = "1"
 os.environ["HF_DATASETS_OFFLINE"] = "1"
 os.environ["TOKENIZERS_PARALLELISM"] = "false"
+if sys.platform == "win32":
+    os.environ["OMP_NUM_THREADS"] = "1"
+    os.environ["MKL_NUM_THREADS"] = "1"
 
 IMAGE_EXTENSIONS = {".bmp", ".gif", ".jpeg", ".jpg", ".png", ".tif", ".tiff", ".webp"}
 
@@ -153,7 +156,35 @@ def run_pdf_worker(convert_one):
     return 0
 
 
+def configure_document_cpu():
+    """Apply to probes, one-shot conversion and every PDF worker alike."""
+    if sys.platform != "win32":
+        return
+    # NumPy must initialize before Torch's optional C-API probe.
+    import numpy
+    import torch
+    torch.set_num_threads(1)
+    torch.set_num_interop_threads(1)
+    torch.backends.mkldnn.enabled = False
+    # Docling owns its model factories: use math SDPA in any model they load.
+    torch.backends.cuda.enable_flash_sdp(False)
+    torch.backends.cuda.enable_mem_efficient_sdp(False)
+    torch.backends.cuda.enable_cudnn_sdp(False)
+    torch.backends.cuda.enable_math_sdp(True)
+    print(f"Docling: CPU compatibility v3: MKLDNN disabled, math attention, threads=1; "
+          f"NumPy={numpy.__version__}, PyTorch={torch.__version__}, "
+          f"CPU capability={torch.backends.cpu.get_cpu_capability()}", file=sys.stderr, flush=True)
+    print("Docling: checking float32 convolution", file=sys.stderr, flush=True)
+    with torch.inference_mode():
+        # Batch > 1 also covers the backend choice used by document pipelines.
+        output = torch.nn.functional.conv2d(torch.ones((2, 3, 32, 32)), torch.ones((8, 3, 3, 3)))
+        if not torch.equal(output, torch.full_like(output, 27)):
+            raise RuntimeError("CPU convolution self-check failed")
+    print("Docling: CPU convolution ready", file=sys.stderr, flush=True)
+
+
 def build_document_converter(args, runtime):
+    configure_document_cpu()
     from docling.datamodel.accelerator_options import AcceleratorOptions
     from docling.datamodel.backend_options import ThreadedDoclingParseBackendOptions
     from docling.datamodel.base_models import ConversionStatus, InputFormat, FailureCategory
@@ -164,7 +195,9 @@ def build_document_converter(args, runtime):
 
     options = PdfPipelineOptions(
         artifacts_path=args.artifacts_path,
-        accelerator_options=AcceleratorOptions(num_threads=runtime.get("docling_threads", 2)),
+        accelerator_options=AcceleratorOptions(
+            device="cpu" if sys.platform == "win32" else "auto",
+            num_threads=1 if sys.platform == "win32" else runtime.get("docling_threads", 2)),
         do_ocr=runtime.get("do_ocr", True),
         ocr_options=RapidOcrOptions(backend="onnxruntime", mode="full_page" if args.probe else "default"),
         do_table_structure=runtime.get("do_table_structure", True),

@@ -94,6 +94,8 @@ sag add --types md,txt,html,py,js,ts,tsx,json,yaml
 
 Location: **Settings → File settings**. Global settings apply to folders without their own overrides. Save file-type, exclusion or chunking changes first, then check that indexing completes.
 
+Scanning automatically skips macOS AppleDouble metadata sidecars whose names start with `._` and Office owner/lock files starting with `~$`. They are not sent to document parsers based on their apparent extension. A complete rescan clears their current legacy failure state while retaining task history and the original files. Ordinary dotfiles keep the existing rules; genuinely damaged, encrypted, or unsupported workbooks with normal names still report their parsing errors. For `not a readable workbook container` on `._equipment.xlsx`, check the actual `equipment.xlsx` document in the same folder rather than treating the sidecar as Excel content.
+
 ### File types to index
 
 | Option | Contents | Default |
@@ -169,6 +171,18 @@ If Windows installation verification cannot read `additional.dat` or `tm_config.
 ![File formats and Docling installation options](/images/product-docling-formats-en.png)
 
 ### Import an offline document component
+
+**Disconnected and intranet deployments:** Scanned-PDF OCR and BGE retrieval use separate components. A desktop package with BGE does not necessarily include scan recognition. If installation cannot resolve the resource site's hostname, retrying online inside the intranet cannot supply the component. Obtain a complete compatible Windows x64 document component on a connected computer, transfer its extracted directory into the intranet, and import it as described below. Ordinary Word, Excel, and text-layer PDFs can still use the built-in parser.
+
+For source builds, run `node scripts/prepare-windows-intranet.mjs --runtime BGE_RUNTIME_DIR --docling-component DOCUMENT_COMPONENT_DIR --output .cache/windows-intranet.json` to generate a Windows Tauri override. The script checks the pinned BGE runtime and the document component's platform, version, and manifest hashes; it does not write a configuration when validation fails. Prepare the BGE runtime with `scripts/prepare-windows-bge-runtime.py` and the verified NumPy 2.3.5 Windows wheel. Add `--diagnostic-exe` to include a compiled standalone Windows diagnostic. Use the override with `npm run package:windows -- --config .cache/windows-intranet.json`. Configuration generation downloads no dependencies; the build environment must also stage the offline WebView2 installer. Before delivery, run the BGE self-check on Windows, install the document component in the app, and verify OCR with a scanned PDF.
+
+By default, large OCR components ship beside the installer to remain within NSIS's single-EXE size limit. **Extract the whole offline installation kit**, keeping the installer beside `components/docling-documents/`. The installer copies the component offline; **Install** in the app then verifies and probes it. Do not transfer the EXE alone. If copying fails, import the kit's component directory in the app. Source builds can explicitly use `--component-mode bundled` to embed the component, provided the resulting installer fits the size limit. Use `--webview-installer` to supply a staged complete Microsoft WebView2 x64 offline installer. The private installer hook checks for an installed runtime and runs the local payload only when missing; neither building nor installing needs to resolve an online WebView2 download URL.
+
+The Windows CPU compatibility fix v3 document runner disables PyTorch MKLDNN and fused attention before importing Docling and uses CPU, math attention, and one compute thread. This fix lives in the app runner and does not require another copy of the OCR models. The same policy applies to installation probes, one-shot conversion, and persistent PDF workers. Acceptance checks a real convolution, then converts an **image-only scanned PDF with no text layer** and a separate image; the expected synthetic text must be recognized before activation. For a legacy layout-model `could not create a primitive` error, install the matching corrected app, then install or reimport the complete component in Docling settings. Updating the BGE diagnostic alone does not update the document runner.
+
+Document component revision `2.140.0-documents.2` retains the same Docling series, pins NumPy to 2.3.5, and regenerates the requirements and file-integrity manifests. The original `2.140.0-documents.1` is unchanged. The revision still requires offline OCR acceptance on the target Windows environment; an integrity check does not establish that inference works on that machine.
+
+In new builds containing `components/docling-documents/manifest.json`, **Install** verifies, copies, and probes the bundled complete component before any resource-site request. This works offline and retains an existing working component. File scanning never installs components automatically. After acceptance, reindex folders that previously failed.
 
 At the bottom of the dialog, choose **Import offline component**, then select the extracted complete component folder containing `manifest.json`. SAG checks its platform, component version and file integrity, then runs a sample conversion. If you started from a format selection, choose **Apply selected formats** once the component is ready. Reindex the folder if previous files failed to convert.
 

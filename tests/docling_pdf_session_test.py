@@ -10,6 +10,8 @@ import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 SPEC = importlib.util.spec_from_file_location("document_runner", Path(__file__).parents[1] / "core/src/docling_runner.py")
 runner = importlib.util.module_from_spec(SPEC)
@@ -17,6 +19,33 @@ SPEC.loader.exec_module(runner)
 
 
 class WindowsResourcePathTests(unittest.TestCase):
+    def test_cpu_policy_precedes_docling_imports_and_is_shared_by_workers(self):
+        torch = Mock(__version__='test')
+        torch.inference_mode.return_value.__enter__ = Mock()
+        torch.inference_mode.return_value.__exit__ = Mock(return_value=False)
+        torch.equal.return_value = True
+        numpy = SimpleNamespace(__version__='test')
+        with patch('sys.platform', 'win32'), patch.dict(sys.modules, {'torch': torch, 'numpy': numpy}), \
+                contextlib.redirect_stderr(io.StringIO()) as log:
+            runner.configure_document_cpu()
+        self.assertFalse(torch.backends.mkldnn.enabled)
+        torch.backends.cuda.enable_flash_sdp.assert_called_once_with(False)
+        torch.backends.cuda.enable_math_sdp.assert_called_once_with(True)
+        torch.set_num_threads.assert_called_once_with(1)
+        torch.nn.functional.conv2d.assert_called_once()
+        self.assertIn('CPU convolution ready', log.getvalue())
+
+    def test_cpu_convolution_failure_cannot_be_marked_ready(self):
+        torch = Mock(__version__='test')
+        torch.inference_mode.return_value.__enter__ = Mock()
+        torch.inference_mode.return_value.__exit__ = Mock(return_value=False)
+        torch.nn.functional.conv2d.side_effect = RuntimeError('could not create a primitive')
+        with patch('sys.platform', 'win32'), patch.dict(sys.modules, {'torch': torch, 'numpy': SimpleNamespace(__version__='test')}), \
+                contextlib.redirect_stderr(io.StringIO()) as log:
+            with self.assertRaisesRegex(RuntimeError, 'primitive'):
+                runner.configure_document_cpu()
+        self.assertNotIn('CPU convolution ready', log.getvalue())
+
     def test_windows_converter_receives_compatible_model_input_and_output_paths(self):
         argv = ["runner", r"\\?\C:\input\probe.pdf", "--output-file", r"\\?\C:\output\probe.md",
                 "--artifacts-path", r"\\?\C:\components\models", "--probe"]

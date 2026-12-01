@@ -266,9 +266,12 @@ impl CliService {
             protocol_version: VERSION,
             connected: !self.standalone,
             enabled: access.enabled,
-            jev_configured: !settings.jev.model.trim().is_empty()
+            jev_configured: if crate::bundled_decision::selected(&settings.jev) {
+                crate::bundled_decision::available() &&
+                    (settings.answer.auth_mode == crate::types::ModelAuthMode::None || models::has_secret(&self.data, "answer")?)
+            } else { !settings.jev.model.trim().is_empty()
                 && (settings.jev.auth_mode == crate::types::ModelAuthMode::None
-                    || models::has_secret(&self.data, "jev")?),
+                    || models::has_secret(&self.data, "jev")?) },
         })
     }
     fn index_ready(&self, requested: &Path) -> Result<bool> {

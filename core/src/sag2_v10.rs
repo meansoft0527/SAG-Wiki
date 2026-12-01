@@ -90,7 +90,18 @@ pub struct Corpus {
     aliases: HashMap<String, String>,
     names: Option<Regex>,
     titles: HashSet<String>,
+    title_stems: HashSet<String>,
     idf: HashMap<String, f64>,
+}
+
+pub(crate) fn linked_title_key(title: &str) -> String {
+    let path = std::path::Path::new(title);
+    let stem = if crate::text::is_supported(path) {
+        path.file_stem().and_then(|stem| stem.to_str()).unwrap_or(title)
+    } else {
+        title
+    };
+    tokenize(stem).join(" ")
 }
 
 impl Corpus {
@@ -104,6 +115,7 @@ impl Corpus {
         let n = documents.len() as f64;
         let mut names: HashMap<String, HashSet<String>> = HashMap::new();
         let mut titles = HashSet::new();
+        let mut title_stems = HashSet::new();
         let mut frequencies = HashMap::<String, usize>::new();
         for (title, terms) in documents {
             let name = title.nfkc().case_fold().collect::<String>();
@@ -111,6 +123,10 @@ impl Corpus {
             let title_terms = tokenize(&title);
             if title_terms.len() >= 2 {
                 titles.insert(title_terms.join(" "));
+            }
+            let key = linked_title_key(&title);
+            if key.split_whitespace().count() >= 2 {
+                title_stems.insert(key);
             }
             for word in terms {
                 *frequencies.entry(word).or_default() += 1;
@@ -147,6 +163,7 @@ impl Corpus {
             aliases,
             names: pattern,
             titles,
+            title_stems,
             idf,
         })
     }
@@ -171,6 +188,39 @@ impl Corpus {
         }
         result.push_str(&text[end..]);
         Ok(result)
+    }
+
+    pub(crate) fn linked_titles(&self, query: &str, evidence: &[Candidate]) -> Result<Vec<String>> {
+        let terms: HashSet<_> = tokenize(query).into_iter().collect();
+        let mut mentions: HashMap<String, usize> = HashMap::new();
+        let mut documents = HashSet::new();
+        for source in evidence.iter().take(5)
+            .filter(|source| source.score >= 0.35 && documents.insert(source.document_id))
+        {
+            let mut found = HashSet::new();
+            for (_, _, name) in crate::retrieval::name_phrases(&source.content)? {
+                let parts: Vec<_> = name.split_whitespace().collect();
+                for start in 0..parts.len() {
+                    for end in start + 2..=parts.len().min(start + 12) {
+                        let label = parts[start..end].join(" ");
+                        if self.title_stems.contains(&label) {
+                            found.insert(label);
+                        }
+                    }
+                }
+            }
+            for label in found {
+                *mentions.entry(label).or_default() += 1;
+            }
+        }
+        let mut ordered: Vec<_> = mentions.into_iter().map(|(title, count)| {
+            let overlap = title.split_whitespace().filter(|word| terms.contains(*word)).count();
+            (title, count, overlap)
+        }).collect();
+        ordered.sort_by(|(a, count_a, overlap_a), (b, count_b, overlap_b)| {
+            count_b.cmp(count_a).then(overlap_b.cmp(overlap_a)).then(a.cmp(b))
+        });
+        Ok(ordered.into_iter().take(6).map(|(title, _, _)| title).collect())
     }
 
     pub fn resolve_terms(
@@ -349,7 +399,13 @@ mod tests {
     fn recorded_final_rankings_match_python_v10() {
         let cases: serde_json::Value = serde_json::from_str(include_str!("../../tests/sag2_v10_dpp.json")).unwrap();
         for case in cases.as_array().unwrap() {
-            let corpus = Corpus { aliases: HashMap::new(), names: None, titles: HashSet::new(), idf: serde_json::from_value(case["idf"].clone()).unwrap() };
+            let corpus = Corpus {
+                aliases: HashMap::new(),
+                names: None,
+                titles: HashSet::new(),
+                title_stems: HashSet::new(),
+                idf: serde_json::from_value(case["idf"].clone()).unwrap(),
+            };
             let mut candidates: Vec<Candidate> = case["candidates"].as_array().unwrap().iter().map(|c| Candidate {
                 id:c["id"].as_i64().unwrap(), document_id:0, path:String::new(), source_path: None, title:String::new(), heading:String::new(), content:c["content"].as_str().unwrap().into(),
                 start_line:1,end_line:1,source_ranges:vec![],source_spans:vec![],bm25:0.,score:c["score"].as_f64().unwrap(),previous_score:None,order:0,hash:String::new(),

@@ -1,0 +1,153 @@
+name: Linux ARM64 desktop release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published stable desktop release to add the ARM64 DEB to (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-linux-arm64-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'Zleap-AI/SAG-Wiki' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    container: debian:bookworm
+    timeout-minutes: 120
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      SAG_PACKAGING_COMMIT: ${{ github.sha }}
+      TAURI_LINUX_AYATANA_APPINDICATOR: '1'
+      CARGO_BUILD_JOBS: '2'
+      RUST_TEST_THREADS: '2'
+    steps:
+      - name: Install native ARM64 build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential pkg-config libssl-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libxdo-dev librsvg2-dev patchelf file unzip python3 xdg-utils
+          test "$(dpkg --print-architecture)" = arm64
+      - name: Validate the requested version
+        run: |
+          printf '%s\n' "$RELEASE_TAG" | grep -Eq '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tooling
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          path: source
+          persist-credentials: false
+      - name: Apply packaging files to the immutable release source
+        run: |
+          cp tooling/src-tauri/tauri.linux.conf.json source/src-tauri/
+          cp tooling/scripts/build-linux-arm64.mjs tooling/scripts/check-linux-arm64.sh tooling/scripts/verify-linux-arm64.py tooling/scripts/smoke-linux-desktop.py source/scripts/
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.13.0'
+          cache: npm
+          cache-dependency-path: source/package-lock.json
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+        with:
+          toolchain: '1.98.1'
+          targets: aarch64-unknown-linux-gnu
+      - name: Validate manifests and install frontend dependencies
+        working-directory: source
+        run: |
+          git config --global --add safe.directory "$PWD"
+          node --input-type=module -e 'import {validateVersions} from "./scripts/release.mjs"; if (`v${validateVersions()}` !== process.env.RELEASE_TAG) throw Error("Release version mismatch");'
+          npm ci
+      - name: Run native ARM64 core and desktop tests
+        working-directory: source
+        run: |
+          cargo test --locked --manifest-path core/Cargo.toml
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --lib
+      - name: Build and verify the DEB and all bundled ELF files
+        working-directory: source
+        run: node scripts/build-linux-arm64.mjs
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-arm64
+          path: source/release-artifacts/linux-arm64/
+          if-no-files-found: error
+
+  installed:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    container: debian:bookworm
+    timeout-minutes: 20
+    steps:
+      - name: Install only runtime and test prerequisites
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git python3 xvfb xauth dbus-x11 xdotool fonts-noto-cjk
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: tooling
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          path: source
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: linux-arm64
+          path: release-artifacts/linux-arm64
+      - name: Install the actual release package in a clean runtime
+        shell: bash
+        run: |
+          cd release-artifacts/linux-arm64
+          sha256sum -c SHA256SUMS-linux-arm64.txt
+          apt-get install -y --no-install-recommends "$PWD/"*.deb
+          sh check-linux-arm64.sh
+          useradd --create-home sag-smoke
+      - name: Exercise the installed desktop, CLI, QPDF and HTTP API as a normal user
+        shell: bash
+        run: |
+          cli=$(find /usr/lib -path '*/bin/sag' -type f)
+          test -n "$cli"
+          runuser -u sag-smoke -- "$(dirname "$cli")/qpdf/bin/qpdf" --version
+          runuser -u sag-smoke -- python3 source/tests/http-api-e2e.py --binary "$cli"
+          runuser -u sag-smoke -- xvfb-run -a dbus-run-session -- python3 tooling/scripts/smoke-linux-desktop.py
+
+  publish:
+    needs: installed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: Zleap-AI/SAG-Wiki
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: linux-arm64
+          path: release-artifacts/linux-arm64
+      - name: Verify the published tag still matches the tested source and upload
+        working-directory: release-artifacts/linux-arm64
+        shell: bash
+        run: |
+          sha256sum -c SHA256SUMS-linux-arm64.txt
+          gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,tagName > release.json
+          gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha > source-commit.txt
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          release = json.loads(Path('release.json').read_text())
+          metadata = json.loads(Path('metadata-linux-arm64.json').read_text())
+          assert release['tagName'] == os.environ['RELEASE_TAG'] == 'v' + metadata['version']
+          assert not release['isDraft'] and not release['isPrerelease'], 'Expected an existing stable release'
+          assert metadata['source_commit'] == Path('source-commit.txt').read_text().strip(), 'Release tag moved'
+          PY
+          gh release upload "$RELEASE_TAG" *.deb check-linux-arm64.sh metadata-linux-arm64.json SHA256SUMS-linux-arm64.txt
+          echo "Published the tested Linux ARM64 DEB. UOS device acceptance is pending." >> "$GITHUB_STEP_SUMMARY"

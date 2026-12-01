@@ -69,6 +69,16 @@ pub(crate) fn service_source(
     app: &tauri::AppHandle,
     installation_succeeded: bool,
 ) -> CommandResult<PathBuf> {
+    if sag_protocol::desktop_runtime::is_flatpak() {
+        // ~/.local/bin/sag is a host launcher. Starting it inside the sandbox
+        // would recursively invoke Flatpak instead of starting the service.
+        return cli_source(app);
+    }
+    if cfg!(windows) && app.path().resource_dir().map_err(error)?
+        .join("local-model/python/python.exe").is_file()
+    {
+        return cli_source(app);
+    }
     if !cfg!(debug_assertions) && installation_succeeded {
         let home = dirs::home_dir().ok_or("无法获取用户目录")?;
         let installed = install::binary_path(&home).map_err(error)?;

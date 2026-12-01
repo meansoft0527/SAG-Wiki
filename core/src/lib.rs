@@ -1,3 +1,4 @@
+mod bundled_decision;
 mod conversion;
 mod chat_import;
 mod mineru;

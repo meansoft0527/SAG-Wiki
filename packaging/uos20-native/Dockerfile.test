@@ -1,0 +1,9 @@
+# Old userspace acceptance harness. The Docker host kernel is NOT UOS kernel 4.19.
+FROM --platform=linux/amd64 debian:buster-slim
+RUN sed -i 's/deb.debian.org/archive.debian.org/g; s/security.debian.org/archive.debian.org/g; /buster-updates/d' /etc/apt/sources.list \
+ && apt-get -o Acquire::Check-Valid-Until=false update \
+ && apt-get install -y --no-install-recommends xvfb xauth xdotool dbus-x11 xdg-utils python3 binutils ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --uid 1000 sagtest
+COPY smoke-uos20-native.py capture-x11.py /usr/local/bin/
+CMD ["sh", "-c", "dpkg -i /artifacts/*.deb && getconf GNU_LIBC_VERSION && runuser -u sagtest -- xvfb-run -a dbus-run-session -- python3 /usr/local/bin/smoke-uos20-native.py"]

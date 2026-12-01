@@ -627,6 +627,17 @@ fn reveal(path: &Path) -> anyhow::Result<()> {
         }
         c.spawn()?;
     }
+    #[cfg(target_os = "linux")]
+    {
+        let directory = if path.is_file() {
+            path.parent().ok_or_else(|| anyhow::anyhow!("文件缺少所在目录"))?
+        } else {
+            path
+        };
+        if !std::process::Command::new("xdg-open").arg(directory).status()?.success() {
+            anyhow::bail!("文件管理器未能打开此位置")
+        }
+    }
     Ok(())
 }
 

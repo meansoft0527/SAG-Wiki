@@ -16,6 +16,21 @@
 
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro SAG_STOP_INSTALLED_COMPONENTS
+  !ifdef SAG_PINNED_BGE_RUNTIME
+    ; Never overlay NumPy wheels: removed/renamed native files from an older
+    ; version must not survive in the new interpreter's site-packages.
+    ${If} ${FileExists} "$INSTDIR\local-model\python\python.exe"
+      ${If} ${FileExists} "$INSTDIR\local-model\python.before-upgrade\python.exe"
+        RMDir /r "$INSTDIR\local-model\python.before-upgrade"
+      ${EndIf}
+      ClearErrors
+      Rename "$INSTDIR\local-model\python" "$INSTDIR\local-model\python.before-upgrade"
+      ${If} ${Errors}
+        MessageBox MB_ICONSTOP|MB_OK "Cannot replace the BGE runtime. Close SAG Wiki and its diagnostic tools, then retry installation."
+        Abort
+      ${EndIf}
+    ${EndIf}
+  !endif
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -65,6 +80,53 @@
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
+  !ifdef SAG_PINNED_BGE_RUNTIME
+    ${If} ${FileExists} "$INSTDIR\dependencies\MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+      Push $0
+      Push $1
+      ReadRegStr $0 HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+      ${If} $0 == ""
+        ReadRegStr $0 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+      ${EndIf}
+      ${If} $0 == ""
+        ReadRegStr $0 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+      ${EndIf}
+      ${If} $0 == ""
+      ${OrIf} $0 == "0.0.0.0"
+        DetailPrint "Installing WebView2 from the bundled offline installer..."
+        StrCpy $1 -1
+        ClearErrors
+        ExecWait '"$INSTDIR\dependencies\MicrosoftEdgeWebView2RuntimeInstallerX64.exe" /silent /install' $1
+        ${If} ${Errors}
+          StrCpy $1 -1
+        ${EndIf}
+        ${If} $1 == 3010
+          SetRebootFlag true
+        ${ElseIf} $1 != 0
+          MessageBox MB_ICONEXCLAMATION|MB_OK "WebView2 offline installation returned $1. Its installer is retained in the dependencies folder for retry."
+        ${EndIf}
+      ${Else}
+        DetailPrint "An installed WebView2 runtime was found ($0)."
+      ${EndIf}
+      Pop $1
+      Pop $0
+    ${EndIf}
+    ${If} ${FileExists} "$INSTDIR\local-model\python\python.exe"
+      RMDir /r "$INSTDIR\local-model\python.before-upgrade"
+    ${EndIf}
+  !endif
+  ; Large OCR payloads travel beside Setup.exe to stay within NSIS's 2 GiB
+  ; executable limit. The application verifies hashes and probes before activation.
+  ${If} ${FileExists} "$EXEDIR\components\docling-documents\manifest.json"
+    CreateDirectory "$INSTDIR\components"
+    ClearErrors
+    DetailPrint "Preparing the offline document recognition component..."
+    CopyFiles /SILENT "$EXEDIR\components\docling-documents" "$INSTDIR\components" 1900000
+    ${If} ${Errors}
+      DetailPrint "Could not copy the OCR companion. Import components\docling-documents from the installation media in File settings."
+      ClearErrors
+    ${EndIf}
+  ${EndIf}
   !insertmacro SAG_UPDATE_SHORTCUT_ICON "$DESKTOP\${PRODUCTNAME}.lnk"
   !insertmacro SAG_UPDATE_SHORTCUT_ICON "$SMPROGRAMS\${PRODUCTNAME}.lnk"
 !macroend

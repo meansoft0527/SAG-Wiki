@@ -15,6 +15,41 @@ macOS：根据“关于本机”中的芯片或处理器选择安装包：M 系�
 
 [打开最新正式版，查看安装包与更新说明](https://github.com/Zleap-AI/SAG-Wiki/releases/latest)
 
+## 统信 UOS 20 x64 桌面端
+
+已确认目标电脑为 **统信 UOS 20 专业版、x86_64 / amd64、内核 4.19、glibc 2.28**。该电脑未安装 Flatpak，且当前配置的软件源索引显示 Flatpak 无安装候选。**目前没有针对这台电脑完成构建和实机验收的桌面安装包。**
+
+此前的 Flatpak 实验方案不再作为这台电脑的交付路线，其自动发布步骤已移除。无需继续运行 ARM64 检测脚本或尝试从当前源安装 Flatpak。软件源中没有候选包仅说明当前源或索引不可提供该包，不能据此推断所有 UOS 软件源都不提供 Flatpak。
+
+正在实现不依赖 Flatpak 的原生 DEB 兼容方案：保留 Tauri 2，将 GTK、WebKitGTK 和 glibc 2.36 隔离放置在 `/usr/lib/sag-wiki`，为桌面、CLI、QPDF 和子进程配置私有加载器与库搜索路径。它不替换系统 glibc，也不要求向 UOS 添加其他发行版的软件源。该方案仍在实际构建与测试中，尚不能作为已验证的安装方法；内核 4.19 和真实 UOS 桌面验收仍待完成。
+
+不要替换系统 glibc、将 WebKitGTK 4.0 冒充为 4.1，或混入其他发行版的软件源。只有实际发布的安装包才会提供下载入口；当前可在[项目发布页](https://github.com/Zleap-AI/SAG-Wiki/releases)查看已发布版本，但不能将现有 Windows、macOS 或 Linux ARM64 包视为本机可用版本。
+
+## Linux ARM64 桌面端（其他系统）
+
+仓库提供 Linux ARM64 的 DEB 构建流程。安装页仅在最新正式版实际包含 `SAG-Wiki-版本-Linux-arm64.deb` 时显示下载入口；未显示表示该版本尚未发布此安装包。构建基线为 **Debian 12 ARM64、glibc 2.36、WebKitGTK 4.1**，不代表所有统信 UOS 版本均已通过实机验证。
+
+先在目标电脑检查系统和运行库，尤其要确认 UOS 的具体版本：
+
+```sh
+cat /etc/os-release
+uname -m
+dpkg --print-architecture
+getconf GNU_LIBC_VERSION
+dpkg-query -W libwebkit2gtk-4.1-0 libgtk-3-0 libayatana-appindicator3-1 libxdo3 xdg-utils
+```
+
+系统架构应为 `arm64`（`uname -m` 通常显示 `aarch64`）。已发布附件中的 `check-linux-arm64.sh` 可通过 `sh check-linux-arm64.sh` 执行只读检查；检查通过仅说明基础运行库齐备，仍需在目标 UOS 电脑验证界面、输入法、文件选择、托盘和知识库操作。WebKitGTK 4.0 不能替代 4.1；缺少运行库时先检查统信官方软件源，不要自行替换系统 glibc 或混用其他发行版的软件源。
+
+下载正式附件后，在下载目录校验并安装（将 `版本` 替换成实际版本号）：
+
+```sh
+sha256sum -c SHA256SUMS-linux-arm64.txt
+sudo apt install ./SAG-Wiki-版本-Linux-arm64.deb
+```
+
+校验文件同时覆盖安装包、系统检测脚本和构建元数据，应一并下载。安装后从应用菜单启动 **SAG Wiki**，或在普通用户终端运行 `sag-desktop`。Linux DEB 后续更新使用新版 DEB 覆盖安装，当前未提供 Linux 应用内更新包。ARM64 桌面包不包含 Windows 专用的 BGE / Docling 离线运行环境；需要文档转换组件时，在 Docling 设置中安装匹配 Linux ARM64 的组件。
+
 ## 只安装 CLI
 
 需要 Node.js 18 或更高版本，无需 Rust 或源码编译。独立 CLI 支持 Apple Silicon Mac、Intel Mac（从 `0.3.11` 起）、Windows x64，以及 Linux ARM64 / x86_64（Ubuntu 24.04、Debian 12）。

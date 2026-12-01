@@ -3,6 +3,7 @@ mod responses;
 
 use sag_protocol::runtime::RuntimeSettings;
 use crate::types::{Candidate, ModelAuthMode, ModelConfig};
+use crate::retrieval::ScoredCandidates;
 use anyhow::{anyhow, bail, Context, Result};
 use futures_util::{stream, StreamExt, TryStreamExt};
 use reqwest::Client;
@@ -329,17 +330,85 @@ pub async fn score_with_runtime(
     candidates: Vec<Candidate>, evidence: &[Candidate], timeout: u64,
     runtime: &RuntimeSettings, cancel: &CancellationToken,
 ) -> Result<Vec<Candidate>> {
+    Ok(score_for_retrieval(client, config, key, query, candidates, evidence, timeout, runtime, cancel)
+        .await?.candidates)
+}
+
+pub(crate) async fn score_for_retrieval(
+    client: &Client, config: &ModelConfig, key: &str, query: &str,
+    candidates: Vec<Candidate>, evidence: &[Candidate], timeout: u64,
+    runtime: &RuntimeSettings, cancel: &CancellationToken,
+) -> Result<ScoredCandidates> {
     let key = if config.auth_mode == ModelAuthMode::None { "" } else { key };
-    let batches = jev_batches_with_runtime(query, candidates, evidence, &config.model, runtime)?;
+    let local_bge = crate::bundled_decision::local_bge(config);
+    let batches = retrieval_score_batches(config, query, candidates, evidence, runtime)?;
     let endpoint = decisions::Endpoint::new(config);
-    let result: Vec<Vec<Candidate>> = stream::iter(batches.into_iter().map(|(payload, items)| {
+    let result: Vec<ScoredCandidates> = stream::iter(batches.into_iter().map(|(payload, items)| {
         let endpoint = &endpoint;
         async move { score_batch(client, endpoint, key, payload, items, timeout, runtime, cancel).await }
     }))
-    .buffered(runtime.jev_concurrency)
+    // A single CPU adapter rejects concurrent requests with HTTP 503. Persisted
+    // settings may still have the general remote-service concurrency of 20.
+    .buffered(if local_bge { 1 } else { runtime.jev_concurrency })
     .try_collect()
     .await?;
-    Ok(result.into_iter().flatten().collect())
+    let mut combined = ScoredCandidates::default();
+    for batch in result {
+        combined.candidates.extend(batch.candidates);
+        extend_followups(&mut combined.followup_queries, batch.followup_queries.iter().map(String::as_str));
+    }
+    Ok(combined)
+}
+
+fn retrieval_score_batches(
+    config: &ModelConfig, query: &str, candidates: Vec<Candidate>,
+    evidence: &[Candidate], runtime: &RuntimeSettings,
+) -> Result<Vec<(Value, Vec<Candidate>)>> {
+    if !crate::bundled_decision::local_bge(config) {
+        return jev_batches_with_runtime(query, candidates, evidence, &config.model, runtime);
+    }
+    // Bound each CPU HTTP request independently of the remote token budget.
+    // Keep every candidate and its stable ID; do not truncate or shortlist here.
+    let mut batches = Vec::new();
+    for group in candidates.chunks(8) {
+        batches.extend(jev_batches_with_runtime(query, group.to_vec(), evidence, &config.model, runtime)?);
+    }
+    Ok(batches)
+}
+
+#[cfg(test)]
+mod local_cpu_batch_tests {
+    use super::*;
+    #[test]
+    fn local_bge_batches_preserve_all_ids_and_leave_remote_batching_unchanged() {
+        let mut config = ModelConfig { url:"http://127.0.0.1:18765/v1/systemone".into(), model:"bge-reranker-v2-m3".into(), ..Default::default() };
+        let candidates = (1..=50).map(|id| tests::candidate(id, format!("candidate {id}"))).collect::<Vec<_>>();
+        let batches = retrieval_score_batches(&config, "query", candidates.clone(), &[], &Default::default()).unwrap();
+        assert_eq!(batches.len(), 7);
+        let ids = batches.iter().flat_map(|(payload, items)| {
+            assert!(items.len() <= 8);
+            for item in items { assert!(payload["questions"].get(format!("candidate_{}", item.id)).is_some()); }
+            items.iter().map(|item| item.id)
+        }).collect::<Vec<_>>();
+        assert_eq!(ids, (1..=50).collect::<Vec<_>>());
+        config.url = "https://gateway.example/v1/systemone".into();
+        let remote = retrieval_score_batches(&config, "query", candidates.clone(), &[], &Default::default()).unwrap();
+        assert_eq!(remote[0].0, jev_batches("query", candidates, &[], &config.model).unwrap()[0].0);
+    }
+}
+
+fn extend_followups<'a>(queries: &mut Vec<String>, proposals: impl IntoIterator<Item = &'a str>) {
+    for query in proposals {
+        if queries.len() >= 3 {
+            break;
+        }
+        let query = query.trim();
+        if !query.is_empty() && query.chars().count() <= 240 &&
+            !query.chars().any(char::is_control) && !queries.iter().any(|saved| saved == query)
+        {
+            queries.push(query.to_owned());
+        }
+    }
 }
 
 async fn score_batch(
@@ -351,9 +420,9 @@ async fn score_batch(
     timeout: u64,
     runtime: &RuntimeSettings,
     cancel: &CancellationToken,
-) -> Result<Vec<Candidate>> {
+) -> Result<ScoredCandidates> {
     let mut pending = std::collections::VecDeque::from([(payload, items)]);
-    let mut scored = vec![];
+    let mut scored = ScoredCandidates::default();
     while let Some((payload, mut items)) = pending.pop_front() {
         let data = match endpoint.request(client, key, &payload, timeout, runtime, cancel).await {
             Ok(response) => response,
@@ -392,7 +461,10 @@ async fn score_batch(
                 .filter(|v| (0.0..=1.0).contains(v))
                 .context("Jev 返回了无效分数")?;
         }
-        scored.extend(items);
+        scored.candidates.extend(items);
+        if let Some(queries) = data["sag_followup_queries"].as_array() {
+            extend_followups(&mut scored.followup_queries, queries.iter().filter_map(Value::as_str));
+        }
     }
     Ok(scored)
 }
@@ -916,6 +988,16 @@ pub async fn test_connection(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn followup_queries_are_normalized_checked_and_bounded() {
+        let long = "q".repeat(241);
+        let mut queries = Vec::new();
+        extend_followups(&mut queries, [
+            "  ", " alpha  ", "alpha", "split\nquery", long.as_str(), "beta", "gamma", "delta",
+        ]);
+        assert_eq!(queries, ["alpha", "beta", "gamma"]);
+    }
 
     pub(super) fn candidate(id: i64, body: String) -> Candidate {
         Candidate {

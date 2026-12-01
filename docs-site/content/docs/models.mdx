@@ -77,6 +77,93 @@ description: "配置回答模型、决策模型与 MinerU 文档解析，并验�
 3. 保存后在问答页选择模型，提问并检查引用来源。
 4. 需要调整提示词、思考强度或工具权限时，进入[问答设置](/zh/docs/chat#问答设置详解)。
 
+## 用 Ollama 在本机运行决策模型
+
+源码中的 `scripts/local_decision.py` 将 SAG2 的 SystemOne 请求转换成 Ollama 结构化评分。适合用同机已安装的模型做试点。先启动本地 Ollama（`127.0.0.1:11434`），在 Ollama 服务端设置 `OLLAMA_NO_CLOUD=1`，确认模型已导入。若 Ollama 使用不同的本机端口，向适配器传入 `--ollama-port`。从仓库根目录运行：
+
+```bash
+python3 scripts/local_decision.py --model qwen2.5:7b
+```
+
+在桌面端决策模型卡片选择**自定义**，地址填 `http://127.0.0.1:18765/v1/systemone`，模型填 `qwen2.5:7b`，鉴权方式选**无需鉴权**，测试连接后保存。CLI 使用：
+
+```bash
+sag config --url http://127.0.0.1:18765/v1/systemone --model qwen2.5:7b --auth none
+```
+
+模型名称须与脚本参数和 Ollama 本地标签一致。适配器默认等待 Ollama 90 秒，大批次评测可传入 `--timeout 240`，同时调高调用侧的等待上限。适配器仅监听本机回环地址，单次处理一个评分请求。此原型使用四档证据评分，与 Jev 的评分分布可能不同。试点时将决策评分并发设为 1，并用真实业务样本比较证据召回和延迟。模型不可用时，桌面快速搜索和 CLI 的 `sag -F -c` 仍可使用。引用问答的生成服务需另行配置；离线部署也应使用内网服务，并提前准备需要的文档解析组件和模型文件。
+
+可用本机 BGE-M3 试验混合评分。模型需已导入 Ollama。以下命令让 Embedding 先对每批候选排序，再由 Qwen 判断前 32 个候选的证据价值。其余候选保留低优先级的相似度评分。如果这批判断没有发现可能支持答案的证据，整批使用 Embedding 相似度排序。桌面端及 CLI 的连接配置相同。
+
+```bash
+python3 scripts/local_decision.py --model qwen2.5:7b --embedding-model bge-m3:567m-fp16 --rerank-count 32
+```
+
+候选数会影响耗时与证据召回，尤其是跨文档问题。上线前需用带标准证据的样本对比纯 Qwen 评分和现有决策服务。
+
+### 使用本地交叉编码重排模型
+
+如已准备 [BGE reranker v2 M3](https://huggingface.co/BAAI/bge-reranker-v2-m3) 的本地权重和分词器，可在装有 PyTorch、Transformers 和 SentencePiece 的 Python 环境中试用：
+
+```bash
+python3 scripts/local_decision.py --model bge-reranker-v2-m3 --reranker-dir /path/to/model
+```
+
+在 SAG-Wiki 中保留同一个适配器地址，把模型名改为 `bge-reranker-v2-m3`。这个模式逐条计算原始问题与候选段落的相关性，使用本地模型文件，可在没有 Ollama 的机器上运行。运行时自动选择 CUDA、Apple MPS 或 CPU。请提前准备权重和 Python 依赖，并在本地样本上核对召回与延迟。
+
+### 根据原文生成下一跳查询
+
+为交叉编码重排启用 `--planner-model` 后，适配器通过同机 Ollama 拆分问题，并根据已召回段落中出现的实体生成下一跳查询，对当前候选重新评分。规划请求失败时，适配器保留可用的重排分数并记录错误类型。若当前候选或上一轮的高分原文明确提到另一候选的标题，适配器会提高该候选的评分。换用下一跳查询时，已找到的桥接原文如果得分骤降，仍可保留适度优先级。规划模型必须预先导入 Ollama。评测时可提高调用端超时。
+
+```bash
+python3 scripts/local_decision.py --model bge-reranker-v2-m3 \
+  --reranker-dir /path/to/model --planner-model qwen2.5:7b
+```
+
+使用当前源码构建的客户端时，可再加 `--planner-expand`。SAG-Wiki 会从本机回环 IP 的适配器读取下一跳查询，在原知识库范围内补查候选，并精确查找高分原文中提到的已索引标题。来自多份原文的同一实体线索可提高对应候选的优先级。用于扩展的原文优先来自不同文件。每轮最多给这些查询预留五分之一的候选位置，其余位置沿用常规扩展。需要启用至少一轮扩展才能补查。
+
+### 内网试点使用 BGE 和 DeepSeek API
+
+BGE 在本机为候选段落评分，DeepSeek 通过你配置的内网 API 拆分查询。将地址替换成完整的 Chat Completions URL，将模型名替换成网关实际支持的 DeepSeek 模型 ID。需要 Bearer 鉴权时，通过适配器进程的 `DEEPSEEK_API_KEY` 环境变量提供密钥。
+
+通过进程管理器启动时，也可设置 `DEEPSEEK_CHAT_URL` 和 `DEEPSEEK_MODEL`，并省略对应的启动参数。显式参数优先。
+
+Windows 内网一体化安装包内置 Python、BGE 权重和适配器。首次安装后，在 **设置 → 模型** 填写 DeepSeek 兼容 API 的 URL 和密钥并保存。第一次深入检索时，应用自动启动本机 BGE。若网关提供模型列表，应用会在保存时尝试选择 DeepSeek 模型。未提供列表时使用当前模型名，可在同一页面修改。以下命令适用于源码部署。
+
+BGE 首次启动会加载本地权重并执行单条、不同长度批量和重复合成中文检索自检，验收成功后才接收检索请求。启动最多等待 300 秒，可点击停止取消；后续检索复用已启动的进程。启动失败时会区分安装文件缺失、进程退出与加载超时，并显示 `%APPDATA%\com.sag.desktop\local-model\startup.log` 的实际路径。此日志记录最近一次启动及运行时错误，不记录 API 密钥。搜索与问答都依赖这条检索链路，问答工具中的同类 BGE 错误应先按此处理。
+
+Windows 专网运行环境修复版固定使用 **NumPy 2.3.5、PyTorch 2.9.1 CPU、Transformers 4.57.6**。启动时先独立检查 NumPy，再检查它与 PyTorch 的数据互通，最后加载 BGE 并执行推理；每个阶段都写入日志。若旧版日志出现 `cannot load module more than once per process`，已知失败点在 NumPy 原生模块初始化，模型尚未加载，不能据此判断为 API 配置错误或启动太慢。仅凭这条异常无法确认具体 CPU 特征或最初的初始化错误；修复版保留首次依赖导入异常，便于进一步定位。
+
+内置 SAG `search` 一次调用包含 BGE 冷启动及多轮评分，总时限至少为 **900 秒（15 分钟）**；若模型设置的请求超时更长，则采用更长值。它与模型 API 的单次请求超时分别计时，避免默认 120 秒提前截断检索。其他内置工具及外部 MCP 仍使用原请求超时。总时限到达时只取消本次工具任务，不取消其他工具；点击停止仍会停止当前问答。
+
+本机回环 IP 上的 `bge-reranker-v2-m3` 每个 HTTP 评分批次最多 **8 个候选，同一检索内串行发送**，即使旧配置保存了较高 Jev 并发也适用；所有候选及其编号保留，远程服务仍按原上下文预算和并发设置运行。BGE 运行日志记录每批候选数量和耗时，不记录问题正文、文档内容或密钥。
+
+Windows CPU 兼容修复版 v3 在构建模型前关闭 PyTorch MKLDNN 后端，BGE CPU 模型明确使用 float32 和 `eager` 注意力，计算线程固定为 1。日志写出 `CPU compatibility v3`，并依次验证矩阵乘法、注意力算子和实际 BGE 推理。这避开了出现原生计算故障的优化路径，代价是可能降低吞吐。`0xc0000094` 表示原生整数除零异常；仅凭退出码不能断定具体 CPU 或虚拟化缺陷。诊断 v3 记录可用 CPU 指令特征和失败阶段；独立运行诊断不会修改应用，正式运行仍须安装同版修复包。目标 Windows 的实际推理验收不能由 macOS 交叉编译或文件校验代替。
+
+专网修复安装包升级时整体替换应用自带的 Python 目录，避免旧、新 NumPy 文件混装；原有资料、索引和模型连接配置保留。安装目录的 `local-model/sag-bge-diagnostics.exe` 提供离线自检，随包运行时可自动识别安装位置。此诊断不使用 PowerShell。
+
+若 Windows 提示“系统禁止运行脚本”，使用独立诊断包 **SAG-Wiki-Windows-BGE-Diagnostics-v3.zip**：先完整解压，再双击 **sag-bge-diagnostics.exe**。工具不使用 PowerShell，也不修改系统执行策略。窗口首先显示日志位置，再提示输入 SAG Wiki 安装目录；也接受程序完整路径或 `local-model` 目录，路径可包含空格、中文和外层双引号。诊断最长等待 5 分钟，成功或失败后均保留窗口，按回车关闭。
+
+日志默认写入诊断工具旁的 **bge-self-check.log**。目录不可写时，改写到系统临时目录，并在窗口显示实际路径。目录填错、诊断包未完整解压、Python 启动失败和模型加载错误都会记录；若独立 exe 本身也被单位应用管控拦截，请联系管理员按现有规则运行。旧版 PowerShell 脚本被拦截时尚未开始自检，可能没有日志。
+
+允许 PowerShell 脚本的机器也可使用源码中的自检脚本，安装目录替换成实际位置：
+
+```powershell
+powershell -NoProfile -File .\scripts\test-windows-intranet.ps1 -InstallDirectory "C:\Program Files\SAG Wiki"
+```
+
+自检仅加载本机 BGE 并处理合成文字，不读取业务文件、不调用 DeepSeek，也无需密钥。结果保存在终端显示的日志位置。若提示 DLL、依赖或模型缺失，请补齐完整运行环境；加载超时则结合日志检查可用内存及安全软件是否拦截。BGE 恢复后再验证 DeepSeek 地址、模型名和鉴权配置。快速关键词搜索仍可用于查找已经成功索引的资料。
+
+```bash
+python3 scripts/local_decision.py --model bge-reranker-v2-m3 \
+  --reranker-dir /path/to/model --planner-model deepseek-flash \
+  --deepseek-url https://deepseek.example.internal/v1/chat/completions --planner-expand
+```
+
+可先在启动命令末尾加 `--check-deepseek`。适配器会用一道合成问题检查 API，然后退出。此检查无需 BGE 权重。
+
+默认仅把用户问题发送给配置的 API。内网服务获准处理原文时，加入 `--deepseek-send-evidence`，让模型根据原文片段生成下一跳查询。适配器只请求显式配置的地址。API 请求失败时保留可用的 BGE 分数。本配置无需 Ollama。实际召回率和延迟取决于内网网关所用模型和业务样本。
+
 ## 连接失败时
 
 桌面端和 CLI 的模型请求会读取 Windows 或 macOS 手动配置的 HTTP／HTTPS 系统代理。`localhost`、回环 IP 和符合系统绕过规则的地址（例如列出的内网地址）会直连。切换代理后，下一次模型操作会自动使用新设置，无需重启。若设置了 `HTTP_PROXY`、`HTTPS_PROXY` 或 `ALL_PROXY`，对应的环境变量优先，`NO_PROXY` 可增加绕过地址。暂不支持 PAC 脚本和自动发现代理。

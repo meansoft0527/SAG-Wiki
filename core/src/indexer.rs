@@ -70,6 +70,7 @@ pub fn event_requests(event: &Event, roots: &[Root], settings: &Settings) -> Vec
                     !(matches!(event.kind, EventKind::Modify(ModifyKind::Metadata(_)))
                         && path.is_dir())
                         && !crate::text::in_hidden_directory(std::path::Path::new(&root.path), path, path.is_dir())
+                        && (path.is_dir() || !crate::text::is_auxiliary_file(path))
                         && path.strip_prefix(&root.path).is_ok_and(|relative| {
                             !relative.components().any(|part| {
                                 settings

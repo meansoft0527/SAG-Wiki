@@ -80,6 +80,18 @@ fn select_asset(releases: Releases, platform: &str) -> Result<(String, Asset)> {
 
 impl Docling {
     pub(super) fn install_resource(&self) -> Result<()> {
+        // Intranet packages carry a complete verified component. Use it before
+        // attempting even the release-catalog request, which cannot work offline.
+        if let Some(source) = self.document_component_source() {
+            fs::create_dir_all(&self.home)?;
+            fs::write(self.home.join("install-diagnostics.log"), [])?;
+            self.progress("dependencies", "正在校验并准备离线文档组件…");
+            let cancel = || self.cancel.load(Ordering::Relaxed);
+            return docling_component::stage(&self.home, &source, &cancel, |runtime| {
+                self.progress("models", "正在检查 Docling 是否可用…");
+                self.probe_component(runtime, &cancel)
+            });
+        }
         let platform = docling_component::platform();
         if !matches!(platform.as_str(), "macos-aarch64" | "windows-x86_64") {
             bail!("资源站未提供适用于当前系统或版本的 Docling 安装包");

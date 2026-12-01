@@ -11,6 +11,8 @@
     "test": "vitest run",
     "build:cli": "node scripts/build-cli.mjs",
     "package:windows": "tauri build --config src-tauri/tauri.windows.conf.json",
+    "package:linux:arm64": "node scripts/build-linux-arm64.mjs",
+    "package:uos20:flatpak:experimental": "node scripts/build-uos20-x64.mjs",
     "build:cli:dev": "node scripts/build-cli.mjs --debug",
     "package:updates": "node scripts/package-updates.mjs",
     "build:clipper": "npm --prefix browser-extension ci --ignore-scripts && npm --prefix browser-extension run build",
@@ -23,7 +25,8 @@
     "build:importer": "node scripts/build-importer.mjs",
     "predev": "npm run build:importer",
     "prebuild": "npm run build:importer",
-    "test:note-import": "npm run build:importer && node tests/note-import-engine.mjs"
+    "test:note-import": "npm run build:importer && node tests/note-import-engine.mjs",
+    "package:uos20:native": "node scripts/build-uos20-native.mjs"
   },
   "dependencies": {
     "@joplin/turndown-plugin-gfm": "1.0.62",

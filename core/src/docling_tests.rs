@@ -1,5 +1,14 @@
 use super::*;
 
+#[test]
+fn scanned_install_probe_has_pixels_and_no_text_layer() {
+    let pdf = lopdf::Document::load_mem(include_bytes!("../assets/scanned-probe.pdf")).unwrap();
+    assert_eq!(pdf.get_pages().len(), 1);
+    assert!(pdf.extract_text(&[1]).unwrap().trim().is_empty());
+    assert!(pdf.objects.values().any(|object| object.as_stream().is_ok_and(|stream|
+        stream.dict.get(b"Subtype").is_ok_and(|kind| kind.as_name().is_ok_and(|name| name == b"Image")))));
+}
+
 fn library_store(path: &Path) -> Store {
     let store = Store::open(path).unwrap();
     let mut settings = store.settings().unwrap();
@@ -9,6 +18,32 @@ fn library_store(path: &Path) -> Store {
 }
 
 use crate::store::Store;
+
+#[test]
+fn bundled_offline_component_is_found_for_service_and_desktop_locations() {
+    let root = tempfile::tempdir().unwrap();
+    let component = root.path().join("components/docling-documents");
+    assert_eq!(bundled_document_component(&root.path().join("bin/sag.exe")), None);
+    fs::create_dir_all(&component).unwrap();
+    fs::write(component.join("manifest.json"), b"{}").unwrap();
+    for executable in ["bin/sag.exe", "sag-desktop.exe"] {
+        assert_eq!(bundled_document_component(&root.path().join(executable)), Some(component.clone()));
+    }
+}
+
+#[test]
+fn resource_install_checks_explicit_offline_component_before_network() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("offline");
+    fs::create_dir_all(&source).unwrap();
+    fs::write(source.join("manifest.json"), b"{}").unwrap();
+    let converter = Docling::new(root.path());
+    converter.set_component_source(source).unwrap();
+    let error = converter.install_resource().unwrap_err();
+    // An invalid local manifest must fail validation, never fall back to a download.
+    assert!(format!("{error:#}").contains("schema"));
+    assert!(!converter.home.join("downloads").exists());
+}
 
 #[test]
 fn audio_video_catalog_is_restored_without_implicitly_installing_it() {

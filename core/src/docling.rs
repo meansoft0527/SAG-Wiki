@@ -33,6 +33,13 @@ const DIAGNOSTIC_LIMIT: u64 = 8 * 1024 * 1024;
 // the limit is only a guard against runaway growth now.
 const INSTALL_MEMORY_FLOOR: u64 = 4 * 1024 * 1024 * 1024;
 const INSTALL_MEMORY_CEILING: u64 = 8 * 1024 * 1024 * 1024;
+
+fn bundled_document_component(exe: &Path) -> Option<PathBuf> {
+    exe.parent()?.ancestors().take(2)
+        .map(|root| root.join("components/docling-documents"))
+        .find(|dir| dir.join("manifest.json").is_file())
+}
+
 fn install_memory_limit(reserved: u64) -> u64 {
     reserved.clamp(INSTALL_MEMORY_FLOOR, INSTALL_MEMORY_CEILING)
 }
@@ -87,6 +94,7 @@ fn grouped_formats(select: impl Fn(&str) -> bool) -> Vec<(String, Vec<String>)> 
 /// built-in formats always are; component formats only when the user
 /// enabled and selected them.
 pub fn should_convert(path: &Path, options: &crate::types::FolderIndexOptions) -> bool {
+    if crate::text::is_auxiliary_file(path) { return false; }
     if crate::anydoc::handles(path) {
         if let Some(extensions) = &options.extensions {
             return path
@@ -523,12 +531,7 @@ impl Docling {
     fn install(&self) -> Result<()> {
         fs::create_dir_all(&self.home)?;
         fs::write(self.home.join("install-diagnostics.log"), [])?;
-        let source = self
-            .source
-            .lock()
-            .unwrap()
-            .clone()
-            .or_else(|| std::env::var_os("SAG_DOCLING_COMPONENT_DIR").map(PathBuf::from));
+        let source = self.document_component_source();
         let cancel = || self.cancel.load(Ordering::Relaxed);
         if let Some(source) = source.filter(|_| self.profile == DoclingProfile::Documents) {
             self.progress("dependencies", "正在校验并准备预构建文档组件…");
@@ -538,6 +541,14 @@ impl Docling {
         }
         let uv = self.bootstrap_uv()?;
         self.install_online(&uv)
+    }
+    fn document_component_source(&self) -> Option<PathBuf> {
+        self.source.lock().unwrap().clone()
+            .or_else(|| std::env::var_os("SAG_DOCLING_COMPONENT_DIR").map(PathBuf::from))
+            .or_else(|| {
+                let exe = std::env::current_exe().ok()?;
+                bundled_document_component(&exe)
+            })
     }
     fn install_online(&self, uv: &Path) -> Result<()> {
         let cancel = || self.cancel.load(Ordering::Relaxed);
@@ -638,6 +649,7 @@ impl Docling {
         command
             .env("PYTHONPATH", &packages)
             .env("PYTHONDONTWRITEBYTECODE", "1")
+            .env("PYTHONFAULTHANDLER", "1")
             .env("HF_HOME", staging.path().join("huggingface"))
             .env_remove("HF_HUB_OFFLINE")
             .env_remove("TRANSFORMERS_OFFLINE")
@@ -976,7 +988,8 @@ impl Docling {
             // Synthetic 16 kHz mono speech generated with macOS Samantha; no user recordings.
             fs::write(&source, include_bytes!("../assets/media-probe.wav"))?;
         } else {
-            fs::write(&source, smoke_pdf())?;
+            // Image-only PDF: success must come from OCR, never a text layer.
+            fs::write(&source, include_bytes!("../assets/scanned-probe.pdf"))?;
         }
         let output = probe.path().join("probe.md");
         let runner = probe.path().join("runner.py");

@@ -449,7 +449,7 @@ impl SagTools {
             } else {
                 SearchScope::Paths(&scope)
             };
-            let key = models::jev_secret(&self.data_dir, &self.settings.jev)?;
+            let (decision, key) = crate::bundled_decision::resolve(&self.data_dir, &self.settings, &self.cancel).await?;
             let http = self.http.client().map_err(models::DecisionRequestError)?;
             let output = retrieval::retrieve_in_scope(
                 &self.store,
@@ -460,12 +460,13 @@ impl SagTools {
                 &self.cancel,
                 |candidates, evidence| {
                     let key = &key;
+                    let decision = &decision;
                     let query = &args.query;
                     let http = &http;
                     async move {
-                        models::score_with_runtime(
+                        models::score_for_retrieval(
                             http,
-                            &self.settings.jev,
+                            decision,
                             key,
                             query,
                             candidates,
@@ -534,14 +535,20 @@ impl ServerHandler for SagTools {
     async fn call_tool(
         &self,
         request: CallToolRequestParams,
-        _: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> std::result::Result<CallToolResponse, ErrorData> {
-        let result = self
-            .execute(
+        let mut tools = self.clone();
+        tools.cancel = self.cancel.child_token();
+        // Cancellation must reach blocking BGE startup even when MCP drops
+        // the request future on a timeout or a cancelled notification.
+        let _guard = tools.cancel.clone().drop_guard();
+        let result = tokio::select! {
+            _ = context.ct.cancelled() => Err(anyhow::anyhow!("已停止")),
+            result = tools.execute(
                 &request.name,
                 Value::Object(request.arguments.unwrap_or_default()),
-            )
-            .await;
+            ) => result,
+        };
         Ok(match result {
             Ok(output) => CallToolResult::structured(serde_json::to_value(output).unwrap()),
             Err(error) => CallToolResult::error(vec![ContentBlock::text(format!("{error:#}"))]),

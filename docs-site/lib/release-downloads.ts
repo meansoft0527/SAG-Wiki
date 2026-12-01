@@ -4,6 +4,7 @@ export type DesktopDownloads = {
   version: string;
   macos: {url: string; size: string};
   macosIntel?: {url: string; size: string};
+  linuxArm64?: {url: string; size: string};
   windows: {url: string; size: string};
 };
 
@@ -29,5 +30,6 @@ export function parseDesktopDownloads(value: unknown): DesktopDownloads {
     return {url, size: `${(asset.size / 1_000_000).toFixed(1)}MB`};
   }
   const macosIntel = assets.some(asset => asset.name === `SAG-Wiki-${version}-macOS-x86_64.dmg`) ? installer('macOS-x86_64.dmg') : undefined;
-  return {version, ...(macosIntel ? {macosIntel} : {}), macos: installer('macOS-arm64.dmg'), windows: installer('Windows-x64-setup.exe')};
+  const linuxArm64 = assets.some(asset => asset.name === `SAG-Wiki-${version}-Linux-arm64.deb`) ? installer('Linux-arm64.deb') : undefined;
+  return {version, ...(macosIntel ? {macosIntel} : {}), ...(linuxArm64 ? {linuxArm64} : {}), macos: installer('macOS-arm64.dmg'), windows: installer('Windows-x64-setup.exe')};
 }

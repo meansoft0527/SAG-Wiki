@@ -30,6 +30,43 @@ npm run dev
 
 The frontend server does not provide Tauri's local file and retrieval interfaces. Use the Tauri development entry point to verify complete desktop workflows.
 
+## UOS 20 x64 compatibility build status
+
+The confirmed target is UOS Desktop 20 Pro, amd64, kernel 4.19 and glibc 2.28. Flatpak is absent and the configured source index has no candidate. The existing native Tauri 2 package's WebKitGTK 4.1 dependency is not satisfied; the Flatpak prototype is no longer this target's delivery route.
+
+`packaging/uos20-native/target.json` records the target requirements. The new `packaging/uos20-native/Dockerfile`, `build.sh` and `scripts/package-uos20-native.py` build from an isolated amd64 Linux source copy, preserving the existing local CLI, QPDF and resources. The entry point is `npm run package:uos20:native`; see `packaging/uos20-native/README.md` in the repository for Docker instructions.
+
+The DEB uses a private runtime under `/usr/lib/sag-wiki` without replacing host glibc. ELF interpreters and RPATH point to private libraries. WebKit’s compiled child-process, bubblewrap and D-Bus proxy paths are relocated while preserving its sandbox. Actual builds and validation are in progress; this does not establish physical UOS compatibility.
+
+```sh
+python3 scripts/verify-uos20-private-runtime.py /path/to/extracted-package
+```
+
+This gate checks x64 ELF files, private interpreters, RPATH and direct dependency presence. The original `verify-uos20-native-abi.py` remains for packages using host glibc 2.28 directly; it does not apply to this newer private-glibc format. Neither gate replaces actual installation, desktop and backend tests on a glibc 2.28 userspace or physical UOS acceptance on kernel 4.19.
+
+Flatpak source remains experimental under `npm run package:uos20:flatpak:experimental`. The **Experimental Flatpak x64 build** workflow produces only CI artifacts and no longer creates GitHub Releases. It still requires Flatpak in the build and runtime environment and is not an installation method for the confirmed UOS computer. See [Installation](/en/docs/installation#uniontech-uos-20-x64-desktop).
+
+## Linux ARM64 desktop packaging and publishing
+
+On native ARM64 Debian 12, install Rust, Node.js, `libwebkit2gtk-4.1-dev`, `libayatana-appindicator3-dev`, `libxdo-dev`, `libssl-dev`, `librsvg2-dev`, `build-essential`, `pkg-config`, `patchelf`, `unzip`, `python3` and `xdg-utils`, then run:
+
+```sh
+npm ci
+npm run package:linux:arm64
+```
+
+The `release-artifacts/linux-arm64/` output contains the DEB, a read-only prerequisite checker, source and packaging commit metadata, and SHA256 checksums. The script rejects macOS and x86_64 builders and validates the architecture, glibc requirements and dynamic dependencies of the desktop, CLI, QPDF and bundled libraries. The Linux configuration produces only a DEB; other platforms keep their existing configurations.
+
+The **Linux ARM64 desktop release** GitHub Actions workflow accepts an existing published stable tag `vX.Y.Z`. It checks out product source from that immutable tag and Linux packaging files from the triggering `main` commit, recording both commits in the metadata. After native tests, a clean Debian 12 ARM64 container installs the actual DEB and checks its desktop window, managed service and HTTP API as a normal user. Only then are attachments uploaded to the existing release, without overwriting names or changing Windows, macOS or update manifests.
+
+Once the workflow is available remotely, run this command with an actual published tag in place of `VERSION`:
+
+```sh
+gh workflow run desktop-linux-arm64.yml --ref main -f tag=vVERSION
+```
+
+Debian automation does not establish acceptance on other distributions. This ARM64 DEB does not target the confirmed UOS 20 x64 machine. See [Installation](/en/docs/installation#linux-arm64-desktop-other-systems) for runtime requirements.
+
 ## Build the CLI
 
 ```sh

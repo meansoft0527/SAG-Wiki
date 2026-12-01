@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=SAG Wiki
+Name[zh_CN]=SAG Wiki
+Comment=Local knowledge base and document search
+Comment[zh_CN]=本地知识库与文档检索
+Exec=sag-desktop
+Icon=com.sag.desktop
+Terminal=false
+Categories=Office;Utility;
+StartupWMClass=sag-desktop

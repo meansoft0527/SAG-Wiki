@@ -35,3 +35,19 @@ test('shows Intel downloads only when the published release actually includes th
  assert.equal(parseDesktopDownloads(release).macosIntel.size,'16.0MB');
  assert.ok(parseDesktopDownloads(release).macosIntel.url.endsWith(name));
 });
+
+test('only exposes a complete published ARM64 DEB and rejects duplicate or redirected installers', () => {
+ assert.equal(parseDesktopDownloads(fixture()).linuxArm64, undefined);
+ const name = 'SAG-Wiki-0.2.0-Linux-arm64.deb';
+ const asset = {name, state:'uploaded', size:24_000_000,
+  browser_download_url:`https://github.com/Zleap-AI/SAG-Wiki/releases/download/v0.2.0/${name}`};
+ const release = fixture(); release.assets.push(asset);
+ assert.equal(parseDesktopDownloads(release).linuxArm64.size, '24.0MB');
+ assert.equal(parseDesktopDownloads(release).linuxArm64.url, asset.browser_download_url);
+ for (const change of [{state:'new'}, {size:0}, {browser_download_url:'https://example.com/linux.deb'}]) {
+  const invalid = fixture(); invalid.assets.push({...asset, ...change});
+  assert.throws(() => parseDesktopDownloads(invalid));
+ }
+ release.assets.push({...asset});
+ assert.throws(() => parseDesktopDownloads(release));
+});

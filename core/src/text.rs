@@ -294,10 +294,20 @@ pub fn enabled_extensions(types: &crate::types::FileTypes) -> Vec<String> {
         .flat_map(|(_, extensions)| extensions.iter().map(|extension| (*extension).into())).collect()
 }
 
+/// AppleDouble sidecars and Office owner/lock files carry no document body.
+/// Keep ordinary dotfiles eligible; these two prefixes are reserved metadata.
+pub(crate) fn is_auxiliary_file(path: &std::path::Path) -> bool {
+    path.file_name().is_some_and(|name| {
+        let name = name.as_encoded_bytes();
+        name.starts_with(b"._") || name.starts_with(b"~$")
+    })
+}
 pub fn is_supported(path: &std::path::Path) -> bool {
+    if is_auxiliary_file(path) { return false; }
     file_kind(path).is_some()
 }
 pub fn is_indexable(path: &std::path::Path, types: &crate::types::FileTypes) -> bool {
+    if is_auxiliary_file(path) { return false; }
     match file_kind(path) {
         Some(FileKind::Markdown) => types.markdown,
         Some(FileKind::Text) => types.text,
