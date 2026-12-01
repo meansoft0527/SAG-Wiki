@@ -1108,6 +1108,9 @@ impl Docling {
             .env("HF_HUB_OFFLINE", "1")
             .env("TRANSFORMERS_OFFLINE", "1")
             .env("HF_DATASETS_OFFLINE", "1");
+        if cfg!(target_os = "linux") && runtime.root.join("offline-autoinstall").is_file() {
+            command.env("SAG_CPU_BASELINE", "1").env("OPENBLAS_NUM_THREADS", "1");
+        }
         command
     }
     fn download_archive(&self, url: &str) -> Result<fs::File> {

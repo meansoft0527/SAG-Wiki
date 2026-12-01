@@ -37,6 +37,12 @@ def main():
     parser.add_argument("--probe", action="store_true")
     args = parser.parse_args()
     runtime = json.loads(os.environ.get("SAG_CONVERSION_SETTINGS", "{}"))
+    if os.environ.get("SAG_CPU_BASELINE") == "1":
+        import numpy  # Initialize its native API before torch.
+        import torch
+        torch.set_num_threads(1)
+        torch.set_num_interop_threads(1)
+        torch.backends.mkldnn.enabled = False
     from docling.datamodel.accelerator_options import AcceleratorOptions
     from docling.datamodel.base_models import ConversionStatus, InputFormat
     from docling.datamodel.pipeline_options import AsrPipelineOptions, VideoPipelineOptions

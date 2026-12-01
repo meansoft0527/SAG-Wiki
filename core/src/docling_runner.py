@@ -158,7 +158,7 @@ def run_pdf_worker(convert_one):
 
 def configure_document_cpu():
     """Apply to probes, one-shot conversion and every PDF worker alike."""
-    if sys.platform != "win32":
+    if sys.platform != "win32" and os.environ.get("SAG_CPU_BASELINE") != "1":
         return
     # NumPy must initialize before Torch's optional C-API probe.
     import numpy

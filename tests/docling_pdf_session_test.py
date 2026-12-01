@@ -19,6 +19,18 @@ SPEC.loader.exec_module(runner)
 
 
 class WindowsResourcePathTests(unittest.TestCase):
+    def test_linux_offline_profile_enables_cpu_policy_explicitly(self):
+        torch = Mock(__version__='test')
+        torch.inference_mode.return_value.__enter__ = Mock()
+        torch.inference_mode.return_value.__exit__ = Mock(return_value=False)
+        torch.equal.return_value = True
+        with patch('sys.platform', 'linux'), patch.dict(os.environ, {'SAG_CPU_BASELINE': '1'}), \
+                patch.dict(sys.modules, {'torch': torch, 'numpy': SimpleNamespace(__version__='test')}), \
+                contextlib.redirect_stderr(io.StringIO()):
+            runner.configure_document_cpu()
+        self.assertFalse(torch.backends.mkldnn.enabled)
+        torch.nn.functional.conv2d.assert_called_once()
+
     def test_cpu_policy_precedes_docling_imports_and_is_shared_by_workers(self):
         torch = Mock(__version__='test')
         torch.inference_mode.return_value.__enter__ = Mock()
