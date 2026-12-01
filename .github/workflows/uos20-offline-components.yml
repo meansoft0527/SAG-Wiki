@@ -1,0 +1,70 @@
+name: UOS 20 offline document media and reranker components
+on:
+  push:
+    branches: [codex/uos20-x64-private-runtime]
+    paths: ['.github/workflows/uos20-offline-components.yml']
+  workflow_dispatch:
+    inputs:
+      baseline_run:
+        description: Successful Phenom numerical-kernel acceptance run
+        required: true
+      answer_url:
+        description: Intranet OpenAI-compatible base URL (never an API key)
+        required: true
+      answer_model:
+        description: Intranet answer model ID
+        default: deepseek
+permissions:
+  contents: read
+  actions: read
+jobs:
+  components:
+    if: github.repository == 'meansoft0527/SAG-Wiki' && github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BASELINE_RUN: ${{ inputs.baseline_run }}
+      ANSWER_URL: ${{ inputs.answer_url }}
+      ANSWER_MODEL: ${{ inputs.answer_model }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Require successful old-CPU numerical acceptance
+        run: |
+          gh run view "$BASELINE_RUN" --repo "$GITHUB_REPOSITORY" --json conclusion --jq '.conclusion' | grep -x success
+      - name: Obtain verified build-only uv and prepare credential-free deployment defaults
+        run: |
+          mkdir -p .cache/uos20-offline-tools
+          cd .cache/uos20-offline-tools
+          base=https://github.com/astral-sh/uv/releases/download/0.12.1
+          curl --retry 5 --retry-all-errors -fLO "$base/uv-x86_64-unknown-linux-gnu.tar.gz"
+          curl --retry 5 --retry-all-errors -fLO "$base/uv-x86_64-unknown-linux-gnu.tar.gz.sha256"
+          sha256sum -c uv-x86_64-unknown-linux-gnu.tar.gz.sha256
+          tar -xzf uv-x86_64-unknown-linux-gnu.tar.gz
+          python3 - <<'PY'
+          import json,os
+          from pathlib import Path
+          Path('intranet-defaults.json').write_text(json.dumps({'schema':1,
+              'answer_url':os.environ['ANSWER_URL'],'answer_model':os.environ['ANSWER_MODEL']})+'\n')
+          PY
+      - name: Build independent Python, offline weights and verified document/media components
+        run: |
+          SAG_UV="$PWD/.cache/uos20-offline-tools/uv-x86_64-unknown-linux-gnu/uv" \
+            bash packaging/uos20-native/build-offline-components.sh \
+            release-artifacts/uos20-offline-components .cache/uos20-offline-tools/intranet-defaults.json
+          # Do not ship online build tools, managed aliases or duplicate staging data.
+          rm -rf release-artifacts/uos20-offline-components/.build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: UOS20-offline-document-media-reranker
+          path: release-artifacts/uos20-offline-components/
+          compression-level: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: UOS20-offline-real-model-diagnostics
+          path: release-artifacts/uos20-offline-components/qa/
+          if-no-files-found: warn
