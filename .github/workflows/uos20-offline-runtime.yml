@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/uos20-offline-runtime.yml'
       - 'packaging/uos20-native/probe-offline-python.py'
+      - 'packaging/uos20-native/requirements-documents-phenom.txt'
 permissions:
   contents: read
   actions: read
@@ -39,8 +40,8 @@ jobs:
           root="$PWD/release-artifacts/uos20-offline-runtime"
           cp -a "$(dirname "$(dirname "$python")")" "$root/python"
           "$uv" pip install --python "$root/python/bin/python3.12" --target "$root/site-packages" \
-            --no-build --require-hashes --torch-backend cpu --requirements scripts/docling/requirements-documents-linux-x86_64.txt
-          cp scripts/docling/requirements-documents-linux-x86_64.txt "$root/requirements.txt"
+            --no-build --require-hashes --torch-backend cpu --requirements packaging/uos20-native/requirements-documents-phenom.txt
+          cp packaging/uos20-native/requirements-documents-phenom.txt "$root/requirements.txt"
       - name: Execute numerical kernels in the complete Linux 4.19 Phenom VM
         timeout-minutes: 25
         env:
