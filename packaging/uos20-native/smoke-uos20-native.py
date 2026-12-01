@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory(prefix='sag-uos-native-smoke-') as temp:
                 names = process_args()
                 if window.returncode == 0 and (data / 'sag-service.json').is_file() and '/wk/WebKitWebProcess' in names:
                     visual = runpy.run_path('/usr/local/bin/capture-x11.py')['capture']('/tmp/uos20-desktop-smoke.png')
-                    if visual['distinct_sampled_colors'] < 64:
+                    if visual['distinct_sampled_colors'] < 64 or visual['blue_samples'] < 20:
                         time.sleep(1)
                         continue
                     endpoint = json.loads((data / 'sag-service.json').read_text())
@@ -70,8 +70,8 @@ with tempfile.TemporaryDirectory(prefix='sag-uos-native-smoke-') as temp:
                     output = log.read()
                     assert not any(error in output for error in ('GLIBC_', 'symbol lookup error', 'Failed to execute child process', 'bwrap:')), output
                     visual = runpy.run_path('/usr/local/bin/capture-x11.py')['capture']('/tmp/uos20-desktop-smoke.png')
-                    assert visual['distinct_sampled_colors'] >= 64, 'Blank desktop after startup'
-                    print('Rendered desktop sampled colors:', visual['distinct_sampled_colors'])
+                    assert visual['distinct_sampled_colors'] >= 64 and visual['blue_samples'] >= 20, 'First-run application UI did not become ready'
+                    print('Rendered first-run UI:', visual)
                     print('PASS: release CLI, QPDF, desktop window, WebKit process and managed backend on old userspace')
                     break
                 time.sleep(1)
