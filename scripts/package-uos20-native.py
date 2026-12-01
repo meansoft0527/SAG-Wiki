@@ -15,6 +15,8 @@ PREFIX = '/usr/lib/sag-wiki'
 
 
 def run(*args):
+    if args[0] == 'git':
+        args = ('git', '-c', 'safe.directory=' + str(ROOT), *args[1:])
     return subprocess.check_output(args, text=True).strip()
 
 
@@ -168,7 +170,7 @@ Categories=Office;Utility;
     icons.mkdir(parents=True)
     shutil.copy2(ROOT / 'src-tauri/icons/128x128.png', icons / 'com.sag.desktop.png')
     source_hash = hashlib.sha256()
-    names = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z']).decode().split('\0')
+    names = subprocess.check_output(['git', '-c', 'safe.directory=' + str(ROOT), 'ls-files', '--cached', '--others', '--exclude-standard', '-z']).decode().split('\0')
     for name in sorted(set(filter(None, names))):
         source = ROOT / name
         if source.is_file():
