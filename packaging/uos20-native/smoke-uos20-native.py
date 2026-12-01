@@ -42,7 +42,7 @@ subprocess.run([str(cli.parent / 'qpdf/bin/qpdf'), '--version'], check=True)
 with tempfile.TemporaryDirectory(prefix='sag-uos-native-smoke-') as temp:
     data = Path(temp) / 'data'
     pdf = Path(temp) / 'probe.pdf'
-    objects = [b'<< /Type /Catalog /Pages 2 0 R >>', b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>', b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>']
+    objects = [b'<< /Type /Catalog /Pages 2 0 R >>', b'<< /Type /Pages /Kids [3 0 R] /Count 1 >>', b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> >>']
     content = b'%PDF-1.4\n'
     offsets = [0]
     for index, value in enumerate(objects, 1):
