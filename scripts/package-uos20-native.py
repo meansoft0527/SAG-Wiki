@@ -119,6 +119,7 @@ def package(runtime, desktop, output):
     copy_resources(ROOT / 'src-tauri', resources, config['bundle']['resources'])
     (app / 'usr/bin').mkdir(parents=True)
     shutil.copy2(desktop, app / 'usr/bin/sag-desktop')
+    private = app / 'runtime'
     manifest = stage_runtime(runtime, app, stage)
     launcher = stage / 'usr/bin/sag-desktop'
     launcher.parent.mkdir(parents=True)
