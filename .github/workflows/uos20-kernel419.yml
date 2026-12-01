@@ -39,11 +39,27 @@ jobs:
           gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name SAG-Wiki-UOS20-amd64-native --dir release-artifacts/uos20-kernel419
           cd release-artifacts/uos20-kernel419
           sha256sum -c *.deb.sha256
+      - name: Finalize the target runtime without user namespace requirements
+        run: |
+          python3 scripts/repackage-uos20-native.py release-artifacts/uos20-kernel419/SAG-Wiki-0.3.11-UOS20-amd64.deb --output release-artifacts/uos20-final
+          cp release-artifacts/uos20-final/native-root/usr/lib/sag-wiki/build.json release-artifacts/uos20-final/
+          cp release-artifacts/uos20-final/native-root/usr/lib/sag-wiki/runtime-packages.txt release-artifacts/uos20-final/
+          cp scripts/check-uos20-native.sh release-artifacts/uos20-final/
       - name: Boot Linux 4.19 and exercise installed desktop and backend on glibc 2.28
-        run: bash tests/uos20-kernel419.sh release-artifacts/uos20-kernel419 .cache/uos20-kernel419
+        run: |
+          bash tests/uos20-kernel419.sh release-artifacts/uos20-final .cache/uos20-kernel419
+          cd release-artifacts/uos20-final
+          sha256sum *.deb build.json runtime-packages.txt check-uos20-native.sh kernel419-serial.log uos20-kernel419-smoke.png > SHA256SUMS-uos20-native.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
           name: SAG-Wiki-UOS20-kernel419-acceptance
-          path: release-artifacts/uos20-kernel419/
+          path: |
+            release-artifacts/uos20-final/*.deb
+            release-artifacts/uos20-final/*.sha256
+            release-artifacts/uos20-final/*.json
+            release-artifacts/uos20-final/*.txt
+            release-artifacts/uos20-final/*.sh
+            release-artifacts/uos20-final/*.log
+            release-artifacts/uos20-final/*.png
           if-no-files-found: error
